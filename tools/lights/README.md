@@ -1,5 +1,7 @@
 <p align="center"><strong>Local Go web panel, HTTP API, double-clap detector, and offline voice controller for WiZ and Tuya LAN bulbs.</strong></p>
 
+<p align="center"><img src="assets/preview.png" alt="lights web panel" width="80%" /></p>
+
 ## Quickstart
 
 ```sh
