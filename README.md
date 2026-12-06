@@ -3,9 +3,8 @@
 
 ## Showcase
 
-Sorted by inventiveness, sleekness, efficiency, and recency.
-
 <a id="topnotchers"></a>
+
 ### 1. [Topnotchers](https://github.com/joey-david/topnotchers) — `macOS · Agents`
 
 Native macOS notch monitor with pixel pets for Claude Code, Codex, and Antigravity.
@@ -13,6 +12,7 @@ Native macOS notch monitor with pixel pets for Claude Code, Codex, and Antigravi
 <p align="center"><a href="https://github.com/joey-david/topnotchers"><img src="assets/topnotchers.gif" alt="Topnotchers preview" width="80%" /></a></p>
 
 <a id="slurm-agent-watch"></a>
+
 ### 2. [slurm-agent-watch](tools/slurm-agent-watch/) — `Agents · Slurm`
 
 Ties AI coding agents to remote Slurm GPU jobs with session attribution, dependency propagation, and auto-wakeup.
@@ -20,6 +20,7 @@ Ties AI coding agents to remote Slurm GPU jobs with session attribution, depende
 <p align="center"><a href="tools/slurm-agent-watch/"><img src="assets/slurm-agent-watch.png" alt="slurm-agent-watch preview" width="80%" /></a></p>
 
 <a id="gazemac"></a>
+
 ### 3. [GazeMac](tools/gazemac/) — `macOS · Vision`
 
 Core ML wink-to-click eye gaze control for Apple Silicon Macs with online self-calibration.
@@ -27,6 +28,7 @@ Core ML wink-to-click eye gaze control for Apple Silicon Macs with online self-c
 <p align="center"><a href="tools/gazemac/"><img src="assets/gazemac.png" alt="GazeMac preview" width="80%" /></a></p>
 
 <a id="lights"></a>
+
 ### 4. [lights](tools/lights/) — `Server · IoT`
 
 Single-binary Go daemon for LAN smart bulbs (WiZ + Tuya 3.3) with web panel, double-clap, and voice control.
@@ -34,6 +36,7 @@ Single-binary Go daemon for LAN smart bulbs (WiZ + Tuya 3.3) with web panel, dou
 <p align="center"><a href="tools/lights/"><img src="assets/lights.png" alt="lights preview" width="80%" /></a></p>
 
 <a id="bassline"></a>
+
 ### 5. [bassline](tools/bassline/) — `Audio · ML`
 
 Isolates bass stems from any song and transcribes them into tab, GP5, MIDI, and an interactive viewer.
@@ -41,6 +44,7 @@ Isolates bass stems from any song and transcribes them into tab, GP5, MIDI, and 
 <p align="center"><a href="tools/bassline/"><img src="assets/bassline.png" alt="bassline preview" width="80%" /></a></p>
 
 <a id="video-kit"></a>
+
 ### 6. [video-kit](https://github.com/joey-david/video-kit) — `Agents · Video`
 
 Paper PDF in, narrated walkthrough video out — built for AI agents.
@@ -48,6 +52,7 @@ Paper PDF in, narrated walkthrough video out — built for AI agents.
 <p align="center"><a href="https://github.com/joey-david/video-kit"><img src="assets/video-kit.jpg" alt="video-kit preview" width="80%" /></a></p>
 
 <a id="android-app-relay"></a>
+
 ### 7. [android-app-relay](tools/android-app-relay/) — `Server · Android`
 
 Self-hosted Android emulator in LXD streamed to any browser over noVNC behind a PIN login.
@@ -55,6 +60,7 @@ Self-hosted Android emulator in LXD streamed to any browser over noVNC behind a 
 <p align="center"><a href="tools/android-app-relay/"><img src="assets/android-app-relay.png" alt="android-app-relay preview" width="80%" /></a></p>
 
 <a id="agent-autoresume"></a>
+
 ### 8. [agent-autoresume](tools/agent-autoresume/) — `Agents · macOS`
 
 Auto-resumes rate-limited Claude Code, Codex, and Antigravity sessions the moment quota resets.
@@ -62,6 +68,7 @@ Auto-resumes rate-limited Claude Code, Codex, and Antigravity sessions the momen
 <p align="center"><a href="tools/agent-autoresume/"><img src="assets/agent-autoresume.png" alt="agent-autoresume preview" width="80%" /></a></p>
 
 <a id="earned-time"></a>
+
 ### 9. [Earned Time](https://github.com/joey-david/earned-time) — `Web · Focus`
 
 Gates distracting websites behind short Anki spaced-repetition study sessions.
@@ -69,6 +76,7 @@ Gates distracting websites behind short Anki spaced-repetition study sessions.
 <p align="center"><a href="https://github.com/joey-david/earned-time"><img src="assets/earned-time.png" alt="Earned Time preview" width="80%" /></a></p>
 
 <a id="japadict"></a>
+
 ### 10. [japadict](https://github.com/joey-david/japadict) — `CLI · Language`
 
 Fast Japanese vocabulary capture CLI with live prefix lookup, Jisho autofill, and F2 Anki sync.
@@ -76,6 +84,7 @@ Fast Japanese vocabulary capture CLI with live prefix lookup, Jisho autofill, an
 <p align="center"><a href="https://github.com/joey-david/japadict"><img src="assets/japadict.png" alt="japadict preview" width="80%" /></a></p>
 
 <a id="epub-to-audiobook"></a>
+
 ### 11. [EPUB to Audiobook](https://github.com/joey-david/epub-to-audiobook) — `Audio · MLX`
 
 Turns DRM-free EPUBs into narrated chapter-by-chapter audiobooks on Apple Silicon.
@@ -83,6 +92,7 @@ Turns DRM-free EPUBs into narrated chapter-by-chapter audiobooks on Apple Silico
 <p align="center"><a href="https://github.com/joey-david/epub-to-audiobook"><img src="assets/epub-to-audiobook.png" alt="EPUB to Audiobook preview" width="80%" /></a></p>
 
 <a id="anki-codex-skill"></a>
+
 ### 12. [anki-codex-skill](https://github.com/joey-david/anki-codex-skill) — `Agents · Anki`
 
 AnkiConnect CLI and agent skill for atomic study cards and AnkiWeb sync.
@@ -90,6 +100,7 @@ AnkiConnect CLI and agent skill for atomic study cards and AnkiWeb sync.
 <p align="center"><a href="https://github.com/joey-david/anki-codex-skill"><img src="assets/anki-codex-skill.png" alt="anki-codex-skill preview" width="80%" /></a></p>
 
 <a id="private-drive"></a>
+
 ### 13. [Private Drive](https://github.com/joey-david/private-drive) — `Server · Cloud`
 
 Self-hosted personal cloud and photo drive with byte-exact storage and local SmolVLM search.
@@ -97,6 +108,7 @@ Self-hosted personal cloud and photo drive with byte-exact storage and local Smo
 <p align="center"><a href="https://github.com/joey-david/private-drive"><img src="assets/private-drive.png" alt="Private Drive preview" width="80%" /></a></p>
 
 <a id="scrabble"></a>
+
 ### 14. [Scrabble](https://github.com/joey-david/scrabble) — `Web · Game`
 
 Zero-dependency multiplayer French, English, and Spanish Scrabble web app for 2–8 players.
@@ -104,6 +116,7 @@ Zero-dependency multiplayer French, English, and Spanish Scrabble web app for 2�
 <p align="center"><a href="https://github.com/joey-david/scrabble"><img src="assets/scrabble.png" alt="Scrabble preview" width="80%" /></a></p>
 
 <a id="pagewatch"></a>
+
 ### 15. [pagewatch](https://github.com/joey-david/pagewatch) — `Server · Alerts`
 
 Monitors web pages and classified listings for new items and price drops.
@@ -111,6 +124,7 @@ Monitors web pages and classified listings for new items and price drops.
 <p align="center"><a href="https://github.com/joey-david/pagewatch"><img src="assets/pagewatch.png" alt="pagewatch preview" width="80%" /></a></p>
 
 <a id="openscreen"></a>
+
 ### 16. [OpenScreen](https://github.com/joey-david/openscreen) — `Desktop · Video`
 
 Optimized desktop screen recorder and editor for crisp demos and clips.
@@ -118,6 +132,7 @@ Optimized desktop screen recorder and editor for crisp demos and clips.
 <p align="center"><a href="https://github.com/joey-david/openscreen"><img src="assets/openscreen.png" alt="OpenScreen preview" width="80%" /></a></p>
 
 <a id="olauncher"></a>
+
 ### 17. [Focus Launcher](https://github.com/joey-david/Olauncher) — `Android · Focus`
 
 Black-and-white Android launcher limiting distracting apps to three 10-minute slots a day.
@@ -125,6 +140,7 @@ Black-and-white Android launcher limiting distracting apps to three 10-minute sl
 <p align="center"><a href="https://github.com/joey-david/Olauncher"><img src="assets/Olauncher.png" alt="Focus Launcher preview" width="80%" /></a></p>
 
 <a id="podcasts"></a>
+
 ### 18. [Podcasts](https://github.com/joey-david/podcasts) — `Android · Media`
 
 Compact Android Media3 local audio/video player with YouTube saving and hands-free Anki narration.
@@ -132,6 +148,7 @@ Compact Android Media3 local audio/video player with YouTube saving and hands-fr
 <p align="center"><a href="https://github.com/joey-david/podcasts"><img src="assets/podcasts.png" alt="Podcasts preview" width="80%" /></a></p>
 
 <a id="trackelate"></a>
+
 ### 19. [trackelate](https://github.com/joey-david/trackelate) — `Android · Journal`
 
 Android mood and habit journal with inline notification grading, widgets, and plain CSV storage.
@@ -139,6 +156,7 @@ Android mood and habit journal with inline notification grading, widgets, and pl
 <p align="center"><a href="https://github.com/joey-david/trackelate"><img src="assets/trackelate.png" alt="trackelate preview" width="80%" /></a></p>
 
 <a id="calorie-tracker"></a>
+
 ### 20. [Calorie Tracker](https://github.com/joey-david/calorie-tracker) — `Android · Health`
 
 High-contrast black-and-white Android tracker for daily calories in versus calories out.
@@ -146,6 +164,7 @@ High-contrast black-and-white Android tracker for daily calories in versus calor
 <p align="center"><a href="https://github.com/joey-david/calorie-tracker"><img src="assets/calorie-tracker.png" alt="Calorie Tracker preview" width="80%" /></a></p>
 
 <a id="kanban-server"></a>
+
 ### 21. [kanban-server](tools/kanban-server/) — `Server · Web`
 
 Self-hosted single-file-frontend Kanban board and PWA backed by SQLite.
@@ -153,6 +172,7 @@ Self-hosted single-file-frontend Kanban board and PWA backed by SQLite.
 <p align="center"><a href="tools/kanban-server/"><img src="assets/kanban-server.png" alt="kanban-server preview" width="80%" /></a></p>
 
 <a id="temp-file-share"></a>
+
 ### 22. [temp-file-share](tools/temp-file-share/) — `Server · CLI`
 
 Self-hosted expiring file sharing server with PIN uploads and a CLI client.
@@ -160,6 +180,7 @@ Self-hosted expiring file sharing server with PIN uploads and a CLI client.
 <p align="center"><a href="tools/temp-file-share/"><img src="assets/temp-file-share.png" alt="temp-file-share preview" width="80%" /></a></p>
 
 <a id="agent-bridges"></a>
+
 ### 23. [agent-bridges](tools/agent-bridges/) — `Agents · CLI`
 
 Cross-agent CLI bridges letting Claude, Codex, and Antigravity consult each other safely.
@@ -167,6 +188,7 @@ Cross-agent CLI bridges letting Claude, Codex, and Antigravity consult each othe
 <p align="center"><a href="tools/agent-bridges/"><img src="assets/agent-bridges.png" alt="agent-bridges preview" width="80%" /></a></p>
 
 <a id="agy-statusline"></a>
+
 ### 24. [agy-statusline](tools/agy-statusline/) — `Agents · Shell`
 
 Starship-style Antigravity CLI status line with git status and quota export.
@@ -174,6 +196,7 @@ Starship-style Antigravity CLI status line with git status and quota export.
 <p align="center"><a href="tools/agy-statusline/"><img src="assets/agy-statusline.png" alt="agy-statusline preview" width="80%" /></a></p>
 
 <a id="cfl"></a>
+
 ### 25. [cfl](tools/cfl/) — `macOS · Power`
 
 Lid-closed caffeinate for macOS that dims the built-in display and cleanly restores pmset.
@@ -181,6 +204,7 @@ Lid-closed caffeinate for macOS that dims the built-in display and cleanly resto
 <p align="center"><a href="tools/cfl/"><img src="assets/cfl.png" alt="cfl preview" width="80%" /></a></p>
 
 <a id="labrelay"></a>
+
 ### 26. [labrelay](tools/labrelay/) — `Server · SSH`
 
 Lightweight SSH remote job queue, runner daemon, log tailer, and result puller.
@@ -188,6 +212,7 @@ Lightweight SSH remote job queue, runner daemon, log tailer, and result puller.
 <p align="center"><a href="tools/labrelay/"><img src="assets/labrelay.png" alt="labrelay preview" width="80%" /></a></p>
 
 <a id="archive-immich-sync"></a>
+
 ### 27. [archive-immich-sync](tools/archive-immich-sync/) — `Server · Photos`
 
 Zero-copy Immich upload registrar that indexes phone backups into a local archive.
@@ -195,6 +220,7 @@ Zero-copy Immich upload registrar that indexes phone backups into a local archiv
 <p align="center"><a href="tools/archive-immich-sync/"><img src="assets/archive-immich-sync.png" alt="archive-immich-sync preview" width="80%" /></a></p>
 
 <a id="server-ops"></a>
+
 ### 28. [server-ops](tools/server-ops/) — `Server · Ops`
 
 Headless Linux server ops: CPU thermal cap, Eth/Wi-Fi failover, and persistent remote sudo session.
@@ -202,6 +228,7 @@ Headless Linux server ops: CPU thermal cap, Eth/Wi-Fi failover, and persistent r
 <p align="center"><a href="tools/server-ops/"><img src="assets/server-ops.png" alt="server-ops preview" width="80%" /></a></p>
 
 <a id="wifi-renew"></a>
+
 ### 29. [wifi-renew](tools/wifi-renew/) — `macOS · Network`
 
 Configurable captive-portal Wi-Fi keepalive daemon with connectivity probes.
@@ -209,6 +236,7 @@ Configurable captive-portal Wi-Fi keepalive daemon with connectivity probes.
 <p align="center"><a href="tools/wifi-renew/"><img src="assets/wifi-renew.png" alt="wifi-renew preview" width="80%" /></a></p>
 
 <a id="autoclicker"></a>
+
 ### 30. [autoclicker](tools/autoclicker/) — `CLI · Macro`
 
 Lightweight CLI autoclicker with Backspace pause/resume.
@@ -217,35 +245,35 @@ Lightweight CLI autoclicker with Backspace pause/resume.
 
 ## Alphabetical Glossary
 
-| Tool | Category | Source | Summary |
-| --- | --- | --- | --- |
-| [agent-autoresume](#agent-autoresume) | Agents · macOS | [tools/agent-autoresume](tools/agent-autoresume/) | Auto-resumes rate-limited Claude Code, Codex, and Antigravity sessions the moment quota resets. |
-| [agent-bridges](#agent-bridges) | Agents · CLI | [tools/agent-bridges](tools/agent-bridges/) | Cross-agent CLI bridges letting Claude, Codex, and Antigravity consult each other safely. |
-| [agy-statusline](#agy-statusline) | Agents · Shell | [tools/agy-statusline](tools/agy-statusline/) | Starship-style Antigravity CLI status line with git status and quota export. |
-| [android-app-relay](#android-app-relay) | Server · Android | [tools/android-app-relay](tools/android-app-relay/) | Self-hosted Android emulator in LXD streamed to any browser over noVNC behind a PIN login. |
-| [anki-codex-skill](#anki-codex-skill) | Agents · Anki | [Standalone repo](https://github.com/joey-david/anki-codex-skill) | AnkiConnect CLI and agent skill for atomic study cards and AnkiWeb sync. |
-| [archive-immich-sync](#archive-immich-sync) | Server · Photos | [tools/archive-immich-sync](tools/archive-immich-sync/) | Zero-copy Immich upload registrar that indexes phone backups into a local archive. |
-| [autoclicker](#autoclicker) | CLI · Macro | [tools/autoclicker](tools/autoclicker/) | Lightweight CLI autoclicker with Backspace pause/resume. |
-| [bassline](#bassline) | Audio · ML | [tools/bassline](tools/bassline/) | Isolates bass stems from any song and transcribes them into tab, GP5, MIDI, and an interactive viewer. |
-| [Calorie Tracker](#calorie-tracker) | Android · Health | [Standalone repo](https://github.com/joey-david/calorie-tracker) | High-contrast black-and-white Android tracker for daily calories in versus calories out. |
-| [cfl](#cfl) | macOS · Power | [tools/cfl](tools/cfl/) | Lid-closed caffeinate for macOS that dims the built-in display and cleanly restores pmset. |
-| [Earned Time](#earned-time) | Web · Focus | [Standalone repo](https://github.com/joey-david/earned-time) | Gates distracting websites behind short Anki spaced-repetition study sessions. |
-| [EPUB to Audiobook](#epub-to-audiobook) | Audio · MLX | [Standalone repo](https://github.com/joey-david/epub-to-audiobook) | Turns DRM-free EPUBs into narrated chapter-by-chapter audiobooks on Apple Silicon. |
-| [Focus Launcher](#olauncher) | Android · Focus | [Standalone repo](https://github.com/joey-david/Olauncher) | Black-and-white Android launcher limiting distracting apps to three 10-minute slots a day. |
-| [GazeMac](#gazemac) | macOS · Vision | [tools/gazemac](tools/gazemac/) | Core ML wink-to-click eye gaze control for Apple Silicon Macs with online self-calibration. |
-| [japadict](#japadict) | CLI · Language | [Standalone repo](https://github.com/joey-david/japadict) | Fast Japanese vocabulary capture CLI with live prefix lookup, Jisho autofill, and F2 Anki sync. |
-| [kanban-server](#kanban-server) | Server · Web | [tools/kanban-server](tools/kanban-server/) | Self-hosted single-file-frontend Kanban board and PWA backed by SQLite. |
-| [labrelay](#labrelay) | Server · SSH | [tools/labrelay](tools/labrelay/) | Lightweight SSH remote job queue, runner daemon, log tailer, and result puller. |
-| [lights](#lights) | Server · IoT | [tools/lights](tools/lights/) | Single-binary Go daemon for LAN smart bulbs (WiZ + Tuya 3.3) with web panel, double-clap, and voice control. |
-| [OpenScreen](#openscreen) | Desktop · Video | [Standalone repo](https://github.com/joey-david/openscreen) | Optimized desktop screen recorder and editor for crisp demos and clips. |
-| [pagewatch](#pagewatch) | Server · Alerts | [Standalone repo](https://github.com/joey-david/pagewatch) | Monitors web pages and classified listings for new items and price drops. |
-| [Podcasts](#podcasts) | Android · Media | [Standalone repo](https://github.com/joey-david/podcasts) | Compact Android Media3 local audio/video player with YouTube saving and hands-free Anki narration. |
-| [Private Drive](#private-drive) | Server · Cloud | [Standalone repo](https://github.com/joey-david/private-drive) | Self-hosted personal cloud and photo drive with byte-exact storage and local SmolVLM search. |
-| [Scrabble](#scrabble) | Web · Game | [Standalone repo](https://github.com/joey-david/scrabble) | Zero-dependency multiplayer French, English, and Spanish Scrabble web app for 2–8 players. |
-| [server-ops](#server-ops) | Server · Ops | [tools/server-ops](tools/server-ops/) | Headless Linux server ops: CPU thermal cap, Eth/Wi-Fi failover, and persistent remote sudo session. |
-| [slurm-agent-watch](#slurm-agent-watch) | Agents · Slurm | [tools/slurm-agent-watch](tools/slurm-agent-watch/) | Ties AI coding agents to remote Slurm GPU jobs with session attribution, dependency propagation, and auto-wakeup. |
-| [temp-file-share](#temp-file-share) | Server · CLI | [tools/temp-file-share](tools/temp-file-share/) | Self-hosted expiring file sharing server with PIN uploads and a CLI client. |
-| [Topnotchers](#topnotchers) | macOS · Agents | [Standalone repo](https://github.com/joey-david/topnotchers) | Native macOS notch monitor with pixel pets for Claude Code, Codex, and Antigravity. |
-| [trackelate](#trackelate) | Android · Journal | [Standalone repo](https://github.com/joey-david/trackelate) | Android mood and habit journal with inline notification grading, widgets, and plain CSV storage. |
-| [video-kit](#video-kit) | Agents · Video | [Standalone repo](https://github.com/joey-david/video-kit) | Paper PDF in, narrated walkthrough video out — built for AI agents. |
-| [wifi-renew](#wifi-renew) | macOS · Network | [tools/wifi-renew](tools/wifi-renew/) | Configurable captive-portal Wi-Fi keepalive daemon with connectivity probes. |
+| Tool                                        | Category          | Source                                                             | Summary                                                                                                           |
+| ------------------------------------------- | ----------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| [agent-autoresume](#agent-autoresume)       | Agents · macOS    | [tools/agent-autoresume](tools/agent-autoresume/)                  | Auto-resumes rate-limited Claude Code, Codex, and Antigravity sessions the moment quota resets.                   |
+| [agent-bridges](#agent-bridges)             | Agents · CLI      | [tools/agent-bridges](tools/agent-bridges/)                        | Cross-agent CLI bridges letting Claude, Codex, and Antigravity consult each other safely.                         |
+| [agy-statusline](#agy-statusline)           | Agents · Shell    | [tools/agy-statusline](tools/agy-statusline/)                      | Starship-style Antigravity CLI status line with git status and quota export.                                      |
+| [android-app-relay](#android-app-relay)     | Server · Android  | [tools/android-app-relay](tools/android-app-relay/)                | Self-hosted Android emulator in LXD streamed to any browser over noVNC behind a PIN login.                        |
+| [anki-codex-skill](#anki-codex-skill)       | Agents · Anki     | [Standalone repo](https://github.com/joey-david/anki-codex-skill)  | AnkiConnect CLI and agent skill for atomic study cards and AnkiWeb sync.                                          |
+| [archive-immich-sync](#archive-immich-sync) | Server · Photos   | [tools/archive-immich-sync](tools/archive-immich-sync/)            | Zero-copy Immich upload registrar that indexes phone backups into a local archive.                                |
+| [autoclicker](#autoclicker)                 | CLI · Macro       | [tools/autoclicker](tools/autoclicker/)                            | Lightweight CLI autoclicker with Backspace pause/resume.                                                          |
+| [bassline](#bassline)                       | Audio · ML        | [tools/bassline](tools/bassline/)                                  | Isolates bass stems from any song and transcribes them into tab, GP5, MIDI, and an interactive viewer.            |
+| [Calorie Tracker](#calorie-tracker)         | Android · Health  | [Standalone repo](https://github.com/joey-david/calorie-tracker)   | High-contrast black-and-white Android tracker for daily calories in versus calories out.                          |
+| [cfl](#cfl)                                 | macOS · Power     | [tools/cfl](tools/cfl/)                                            | Lid-closed caffeinate for macOS that dims the built-in display and cleanly restores pmset.                        |
+| [Earned Time](#earned-time)                 | Web · Focus       | [Standalone repo](https://github.com/joey-david/earned-time)       | Gates distracting websites behind short Anki spaced-repetition study sessions.                                    |
+| [EPUB to Audiobook](#epub-to-audiobook)     | Audio · MLX       | [Standalone repo](https://github.com/joey-david/epub-to-audiobook) | Turns DRM-free EPUBs into narrated chapter-by-chapter audiobooks on Apple Silicon.                                |
+| [Focus Launcher](#olauncher)                | Android · Focus   | [Standalone repo](https://github.com/joey-david/Olauncher)         | Black-and-white Android launcher limiting distracting apps to three 10-minute slots a day.                        |
+| [GazeMac](#gazemac)                         | macOS · Vision    | [tools/gazemac](tools/gazemac/)                                    | Core ML wink-to-click eye gaze control for Apple Silicon Macs with online self-calibration.                       |
+| [japadict](#japadict)                       | CLI · Language    | [Standalone repo](https://github.com/joey-david/japadict)          | Fast Japanese vocabulary capture CLI with live prefix lookup, Jisho autofill, and F2 Anki sync.                   |
+| [kanban-server](#kanban-server)             | Server · Web      | [tools/kanban-server](tools/kanban-server/)                        | Self-hosted single-file-frontend Kanban board and PWA backed by SQLite.                                           |
+| [labrelay](#labrelay)                       | Server · SSH      | [tools/labrelay](tools/labrelay/)                                  | Lightweight SSH remote job queue, runner daemon, log tailer, and result puller.                                   |
+| [lights](#lights)                           | Server · IoT      | [tools/lights](tools/lights/)                                      | Single-binary Go daemon for LAN smart bulbs (WiZ + Tuya 3.3) with web panel, double-clap, and voice control.      |
+| [OpenScreen](#openscreen)                   | Desktop · Video   | [Standalone repo](https://github.com/joey-david/openscreen)        | Optimized desktop screen recorder and editor for crisp demos and clips.                                           |
+| [pagewatch](#pagewatch)                     | Server · Alerts   | [Standalone repo](https://github.com/joey-david/pagewatch)         | Monitors web pages and classified listings for new items and price drops.                                         |
+| [Podcasts](#podcasts)                       | Android · Media   | [Standalone repo](https://github.com/joey-david/podcasts)          | Compact Android Media3 local audio/video player with YouTube saving and hands-free Anki narration.                |
+| [Private Drive](#private-drive)             | Server · Cloud    | [Standalone repo](https://github.com/joey-david/private-drive)     | Self-hosted personal cloud and photo drive with byte-exact storage and local SmolVLM search.                      |
+| [Scrabble](#scrabble)                       | Web · Game        | [Standalone repo](https://github.com/joey-david/scrabble)          | Zero-dependency multiplayer French, English, and Spanish Scrabble web app for 2–8 players.                        |
+| [server-ops](#server-ops)                   | Server · Ops      | [tools/server-ops](tools/server-ops/)                              | Headless Linux server ops: CPU thermal cap, Eth/Wi-Fi failover, and persistent remote sudo session.               |
+| [slurm-agent-watch](#slurm-agent-watch)     | Agents · Slurm    | [tools/slurm-agent-watch](tools/slurm-agent-watch/)                | Ties AI coding agents to remote Slurm GPU jobs with session attribution, dependency propagation, and auto-wakeup. |
+| [temp-file-share](#temp-file-share)         | Server · CLI      | [tools/temp-file-share](tools/temp-file-share/)                    | Self-hosted expiring file sharing server with PIN uploads and a CLI client.                                       |
+| [Topnotchers](#topnotchers)                 | macOS · Agents    | [Standalone repo](https://github.com/joey-david/topnotchers)       | Native macOS notch monitor with pixel pets for Claude Code, Codex, and Antigravity.                               |
+| [trackelate](#trackelate)                   | Android · Journal | [Standalone repo](https://github.com/joey-david/trackelate)        | Android mood and habit journal with inline notification grading, widgets, and plain CSV storage.                  |
+| [video-kit](#video-kit)                     | Agents · Video    | [Standalone repo](https://github.com/joey-david/video-kit)         | Paper PDF in, narrated walkthrough video out — built for AI agents.                                               |
+| [wifi-renew](#wifi-renew)                   | macOS · Network   | [tools/wifi-renew](tools/wifi-renew/)                              | Configurable captive-portal Wi-Fi keepalive daemon with connectivity probes.                                      |
