@@ -1,1 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string><key>CFBundleName</key><string>FaceMaskCam</string><key>NSSystemExtensionUsageDescription</key><string>FaceMaskCam publishes the processed camera as a selectable camera.</string></dict></plist>

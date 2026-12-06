@@ -1,2 +1,0 @@
-#!/bin/sh
-exec yt-dlp -f 'bv*[height<=1440]+ba/b[height<=1440]' "$@"
