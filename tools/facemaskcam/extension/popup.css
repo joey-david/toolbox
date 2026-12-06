@@ -1,0 +1,11 @@
+:root { color-scheme: dark; font: 14px system-ui, sans-serif; background: #101318; color: #f4f6f8; }
+body { margin: 0; width: 330px; }
+main { display: grid; gap: 14px; padding: 18px; }
+h1, p { margin: 0; }
+h1 { font-size: 20px; }
+#site, #status, small { color: #aeb7c3; }
+label { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 12px; border: 1px solid #303844; border-radius: 10px; }
+label span { display: grid; gap: 3px; }
+input { width: 20px; height: 20px; accent-color: #66e3b4; }
+button { padding: 10px 12px; border: 0; border-radius: 8px; background: #66e3b4; color: #07120e; font-weight: 700; }
+button:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }

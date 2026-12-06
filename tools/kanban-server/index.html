@@ -1,0 +1,4335 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>Kanban</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#000000">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Kanban">
+  <link rel="manifest" href="/kanban/manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="/media/logo.svg">
+  <link rel="apple-touch-icon" href="/media/logo.png">
+  <link rel="preload" href="/media/fonts/Newsreader-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/media/fonts/JetBrainsMono-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <script>
+    (() => {
+      let theme = null;
+      try { theme = JSON.parse(localStorage.getItem("kanban-theme")); } catch {}
+      if (theme !== "light" && theme !== "dark") {
+        theme = window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      }
+      document.documentElement.dataset.theme = theme;
+    })();
+  </script>
+  <style>
+    @font-face {
+      font-family: "Newsreader";
+      src: url("/media/fonts/Newsreader-latin.woff2") format("woff2");
+      font-weight: 200 800;
+      font-display: swap;
+    }
+
+    @font-face {
+      font-family: "JetBrains Mono";
+      src: url("/media/fonts/JetBrainsMono-latin.woff2") format("woff2");
+      font-weight: 100 800;
+      font-display: swap;
+    }
+
+    :root {
+      --font-serif: "Newsreader", Georgia, serif;
+      --font-mono: "JetBrains Mono", ui-monospace, monospace;
+      --bg: #fcfcfc;
+      --paper: #f3f2f1;
+      --card: #ffffff;
+      --text: #292524;
+      --muted: #5f5853;
+      --dim: #8a837d;
+      --faint: #c4beb8;
+      --border: #e8e5e2;
+      --border-strong: #d4d0cc;
+      --accent: #57534e;
+      --urgent: #c2453f;
+      --soon: #a5661a;
+      --ok: #2f8a63;
+      --info: #4f78b8;
+      --tag-ink: #1c1917;
+      --scrim: rgb(41 37 36 / 0.3);
+      --shadow: 0 14px 34px rgb(41 37 36 / 0.14), 0 2px 6px rgb(41 37 36 / 0.08);
+      --ui: 90ms ease-out;
+      --expo: cubic-bezier(0.19, 1, 0.22, 1);
+      --gutter: 1.5rem;
+      --width: 74rem;
+      color-scheme: light;
+    }
+
+    [data-theme="dark"] {
+      --bg: #000000;
+      --paper: #1b1815;
+      --card: #0e0c0b;
+      --text: #e8e4de;
+      --muted: #b3aaa1;
+      --dim: #8d857d;
+      --faint: #4f4943;
+      --border: #25201c;
+      --border-strong: #3a332d;
+      --accent: #c1bab2;
+      --urgent: #f07a66;
+      --soon: #e2ae58;
+      --ok: #4db88a;
+      --info: #7ea4e0;
+      --tag-ink: #ffffff;
+      --scrim: rgb(0 0 0 / 0.62);
+      --shadow: 0 16px 36px rgb(0 0 0 / 0.7), 0 0 0 1px #3a332d;
+      color-scheme: dark;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html {
+      background: var(--bg);
+      -webkit-text-size-adjust: 100%;
+    }
+
+    html:has(#app:not([hidden])) {
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+
+    body {
+      min-height: 100vh;
+      min-height: 100dvh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-serif);
+      text-rendering: optimizeLegibility;
+      -webkit-font-smoothing: antialiased;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      pointer-events: none;
+      opacity: 0.06;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 512 512' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.7' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+    }
+
+    [data-theme="dark"] body::before { opacity: 0.025; }
+
+    button, input, textarea {
+      font: inherit;
+      color: inherit;
+      background: none;
+      border: 0;
+      border-radius: 0;
+    }
+
+    button { cursor: pointer; }
+    button:disabled { cursor: default; opacity: 0.4; }
+    a { color: inherit; text-decoration: none; }
+    [hidden] { display: none !important; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    ::selection { background: var(--accent); color: var(--bg); }
+    ::placeholder { color: var(--dim); opacity: 1; }
+    input:focus, textarea:focus { outline: none; }
+
+    kbd {
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: var(--paper);
+      color: var(--muted);
+      font: inherit;
+      font-size: 0.92em;
+    }
+
+    /* Lock */
+
+    .lock {
+      display: grid;
+      min-height: 100vh;
+      min-height: 100dvh;
+      place-items: center;
+      padding: 2rem var(--gutter);
+    }
+
+    .lock form {
+      display: grid;
+      justify-items: center;
+      gap: 1.3rem;
+    }
+
+    .lock-brand {
+      font-size: 2.6rem;
+      font-weight: 600;
+      letter-spacing: -0.035em;
+      line-height: 1.1;
+    }
+
+    .pin-field {
+      position: relative;
+      display: flex;
+      gap: 1.05rem;
+      padding: 0.8rem 0.6rem;
+      cursor: text;
+    }
+
+    .pin-field input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      font-size: 16px;
+      color: transparent;
+      caret-color: transparent;
+      cursor: text;
+    }
+
+    .pin-dots { display: contents; }
+
+    .pin-dot {
+      width: 0.8rem;
+      height: 0.8rem;
+      border: 1.5px solid var(--dim);
+      border-radius: 50%;
+      transition: background-color 120ms ease, border-color 120ms ease, transform 200ms var(--expo);
+    }
+
+    .pin-dot.is-on { border-color: var(--text); background: var(--text); transform: scale(1.08); }
+    .pin-field:focus-within .pin-dot.is-next { border-color: var(--text); }
+    .pin-field.is-checking .pin-dot { animation: breathe 600ms ease-in-out infinite alternate; }
+    .pin-field.is-good .pin-dot { border-color: var(--ok); background: var(--ok); }
+    .pin-field.is-wrong { animation: nudge 320ms ease; }
+    .pin-field.is-wrong .pin-dot { border-color: var(--urgent); }
+
+    .lock-note {
+      min-height: 1rem;
+      color: var(--dim);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+    }
+
+    .lock-note.is-error { color: var(--urgent); }
+
+    @keyframes nudge {
+      20% { transform: translateX(-6px); }
+      60% { transform: translateX(6px); }
+    }
+
+    @keyframes breathe { to { opacity: 0.35; } }
+
+    /* Frame */
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      height: 100dvh;
+      padding-top: env(safe-area-inset-top);
+    }
+
+    .wrap {
+      width: 100%;
+      max-width: var(--width);
+      margin: 0 auto;
+      padding-inline: max(var(--gutter), env(safe-area-inset-left)) max(var(--gutter), env(safe-area-inset-right));
+    }
+
+    .top {
+      display: flex;
+      align-items: center;
+      gap: 2.2rem;
+      padding-top: 1.9rem;
+      padding-bottom: 1.1rem;
+    }
+
+    .brand {
+      font-size: 1.8rem;
+      font-weight: 600;
+      letter-spacing: -0.035em;
+      line-height: 1.15;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 1.5rem;
+      color: var(--dim);
+      font-family: var(--font-mono);
+      font-size: 0.84rem;
+      line-height: 1rem;
+    }
+
+    .tab {
+      position: relative;
+      padding-bottom: 0.15rem;
+      transition: color var(--ui);
+    }
+
+    .tab::after {
+      content: "";
+      position: absolute;
+      right: 0;
+      bottom: -0.1rem;
+      left: 0;
+      height: 1px;
+      background: currentColor;
+      opacity: 0;
+      transform: scaleX(0.35);
+      transition: opacity 220ms ease, transform 320ms var(--expo);
+    }
+
+    .tab:hover,
+    .tab[aria-current="page"] { color: var(--text); }
+    .tab[aria-current="page"]::after { opacity: 0.85; transform: scaleX(1); }
+
+    .badge {
+      margin-left: 0.35rem;
+      color: var(--dim);
+      font-size: 0.85em;
+    }
+
+    .badge.is-late { color: var(--urgent); }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.85rem;
+      margin-left: auto;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      line-height: 1rem;
+    }
+
+    .sync {
+      color: var(--dim);
+      font-size: 0.68rem;
+      transition: opacity 400ms ease;
+    }
+
+    .sync.is-quiet { opacity: 0; }
+    .sync.is-off { color: var(--soon); }
+
+    .search-button {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      transition: color var(--ui);
+    }
+
+    .search-button:hover { color: var(--text); }
+
+    .pill {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 1.65rem;
+      height: 1.4rem;
+      padding: 0 0.4rem;
+      border-radius: 0.3rem;
+      background: var(--paper);
+      color: var(--muted);
+      transition: color var(--ui);
+    }
+
+    .pill:hover,
+    .pill[aria-expanded="true"] { color: var(--text); }
+    .pill svg { width: 0.9rem; height: 0.9rem; }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem 1rem;
+      padding-bottom: 0.9rem;
+    }
+
+    .chips {
+      display: flex;
+      flex: 1 1 auto;
+      gap: 0.4rem;
+      min-width: 0;
+      padding: 2px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .chips::-webkit-scrollbar { display: none; }
+
+    .chip {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      gap: 0.42rem;
+      padding: 0.22rem 0.6rem;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      line-height: 1rem;
+      white-space: nowrap;
+      transition: color var(--ui), border-color var(--ui), background-color var(--ui);
+    }
+
+    .chip::before {
+      content: "";
+      width: 0.5rem;
+      height: 0.5rem;
+      border-radius: 50%;
+      background: var(--c);
+    }
+
+    .chip:hover { border-color: var(--border-strong); color: var(--text); }
+
+    .chip[aria-pressed="true"] {
+      border-color: color-mix(in oklab, var(--c) 60%, var(--border));
+      background: color-mix(in oklab, var(--c) 16%, transparent);
+      color: var(--text);
+    }
+
+    .chip.plain::before { display: none; }
+    .chip.plain { border-style: dashed; color: var(--dim); }
+
+    .sort-button {
+      flex: none;
+      margin-left: auto;
+      color: var(--dim);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      transition: color var(--ui);
+    }
+
+    .sort-button:hover { color: var(--text); }
+
+    .rule { margin-bottom: 1rem; }
+
+    .rule::before {
+      content: "";
+      display: block;
+      height: 1px;
+      background: var(--border);
+    }
+
+    .views {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-height: 0;
+    }
+
+    .view { flex: 1; min-height: 0; }
+
+    /* Board */
+
+    .board {
+      display: flex;
+      gap: 1.4rem;
+      height: 100%;
+      overflow-x: auto;
+      overflow-y: hidden;
+      overscroll-behavior-x: contain;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+    }
+
+    .cols { display: contents; }
+
+    .col {
+      display: flex;
+      flex: 1 1 0;
+      flex-direction: column;
+      min-width: 16rem;
+      max-width: 27rem;
+      min-height: 0;
+    }
+
+    .col-head {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding-bottom: 0.55rem;
+      font-family: var(--font-mono);
+    }
+
+    .col-name {
+      min-width: 3ch;
+      max-width: 100%;
+      margin-left: -0.3rem;
+      padding: 0.15rem 0.3rem;
+      border-radius: 0.25rem;
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      line-height: 1.1rem;
+      text-overflow: ellipsis;
+      cursor: default;
+      transition: background-color var(--ui);
+    }
+
+    @media (hover: hover) {
+      .col-name { cursor: text; }
+      .col-name:hover { background: var(--paper); }
+    }
+
+    .col-name:not(:read-only):focus { outline: 1px solid var(--border-strong); background: var(--paper); }
+    .col-count { color: var(--dim); font-size: 0.72rem; }
+    .col-count.is-full { color: var(--soon); }
+    .col-count.is-over { color: var(--urgent); }
+    .col-done { color: var(--ok); font-size: 0.72rem; }
+
+    .icon-button {
+      display: grid;
+      flex: none;
+      width: 1.55rem;
+      height: 1.55rem;
+      place-items: center;
+      border-radius: 0.3rem;
+      color: var(--dim);
+      font-family: var(--font-mono);
+      font-size: 0.95rem;
+      line-height: 1;
+      transition: color var(--ui), background-color var(--ui), opacity var(--ui);
+    }
+
+    .icon-button:hover,
+    .icon-button[aria-expanded="true"] { background: var(--paper); color: var(--text); }
+    .col-head .add-here { margin-left: auto; }
+    .col-head .col-more { opacity: 0; }
+    .col:hover .col-more,
+    .col-more:focus-visible,
+    .col-more[aria-expanded="true"] { opacity: 1; }
+
+    .add-form { padding: 0 0 0.6rem; }
+
+    .add-input,
+    .list-add input {
+      display: block;
+      width: 100%;
+      padding: 0.62rem 0.75rem;
+      border: 1px solid var(--border-strong);
+      border-radius: 0.5rem;
+      background: var(--card);
+      font-size: 1rem;
+      line-height: 1.35;
+      overflow: hidden;
+      resize: none;
+      transition: border-color var(--ui);
+    }
+
+    .add-input:focus,
+    .list-add input:focus { border-color: var(--dim); }
+
+    .parse {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.3rem 0.55rem;
+      min-height: 1.1rem;
+      padding: 0.4rem 0.15rem 0;
+      color: var(--dim);
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      line-height: 1.1rem;
+      white-space: pre;
+    }
+
+    .suggest {
+      position: fixed;
+      inset: auto;
+      min-width: 12rem;
+      max-width: min(20rem, calc(100vw - 16px));
+      max-height: 15rem;
+      margin: 0;
+      padding: 0.3rem;
+      overflow-y: auto;
+      border: 1px solid var(--border-strong);
+      border-radius: 0.5rem;
+      background: var(--bg);
+      box-shadow: var(--shadow);
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      list-style: none;
+    }
+
+    .suggest li {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.38rem 0.55rem;
+      border-radius: 0.3rem;
+      color: var(--muted);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .suggest li[aria-selected="true"] { background: var(--paper); color: var(--text); }
+    .suggest .s-label { overflow: hidden; text-overflow: ellipsis; }
+    .suggest .s-hint { margin-left: auto; padding-left: 1rem; color: var(--dim); }
+    .suggest .s-dot { flex: none; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--c); }
+    .suggest .p0 { color: var(--urgent); }
+    .suggest .p1 { color: var(--soon); }
+    .suggest .p2 { color: var(--info); }
+
+    .suggest-ghost {
+      position: fixed;
+      inset: auto;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--faint);
+      line-height: normal;
+      white-space: pre;
+      pointer-events: none;
+    }
+
+    .parse .sigil { color: var(--dim); font: inherit; }
+    .parse .sigil:hover { color: var(--text); }
+
+    @media (pointer: coarse) {
+      .suggest { font-size: 0.86rem; max-height: 40vh; }
+      .suggest li { padding: 0.7rem 0.75rem; }
+      .parse { gap: 0.4rem; }
+      .parse .sigil { padding: 0.45rem 0.6rem; border: 1px solid var(--border); border-radius: 0.4rem; }
+    }
+
+    .col-scroll {
+      flex: 1;
+      min-height: 0;
+      margin: 0 -4px;
+      padding: 4px 4px 2rem;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+    }
+
+    .cards {
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
+      list-style: none;
+    }
+
+    .col .cards:not(:has(> .card:not(.is-hidden), > .placeholder))::after {
+      content: "nothing here";
+      padding: 1.4rem 0;
+      border: 1px dashed var(--border);
+      border-radius: 0.5rem;
+      color: var(--dim);
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      text-align: center;
+    }
+
+    .col-foot {
+      display: block;
+      margin-top: 0.5rem;
+      padding: 0.35rem 0.2rem;
+      color: var(--dim);
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      transition: color var(--ui);
+    }
+
+    .col-foot:hover { color: var(--text); }
+
+    .add-col {
+      flex: none;
+      align-self: flex-start;
+      padding: 0.2rem 0.35rem;
+      border-radius: 0.3rem;
+      color: var(--dim);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      line-height: 1.1rem;
+      white-space: nowrap;
+      transition: color var(--ui), background-color var(--ui);
+    }
+
+    .add-col:hover { background: var(--paper); color: var(--text); }
+
+    /* Cards */
+
+    .card {
+      position: relative;
+      display: grid;
+      flex: none;
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 0.65rem;
+      padding: 0.7rem 0.85rem 0.74rem 0.72rem;
+      border: 1px solid var(--border);
+      border-radius: 0.5rem;
+      background: var(--card);
+      cursor: grab;
+      transition: border-color var(--ui), opacity 200ms ease;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      touch-action: manipulation;
+    }
+
+    .card:hover { border-color: var(--border-strong); }
+    .card.is-hidden { display: none; }
+    .col .card.is-scheduled { opacity: 0.62; }
+
+    .check {
+      position: relative;
+      display: grid;
+      width: 1.05rem;
+      height: 1.05rem;
+      margin-top: 0.17rem;
+      place-items: center;
+      border: 1.5px solid var(--dim);
+      border-radius: 50%;
+      color: transparent;
+      cursor: pointer;
+      transition: border-color var(--ui), background-color 160ms ease, color var(--ui);
+    }
+
+    .check::before {
+      content: "";
+      position: absolute;
+      inset: -0.55rem;
+    }
+
+    .check svg { width: 0.62rem; height: 0.62rem; }
+    .check[data-prio="0"] { border-color: var(--urgent); background: color-mix(in oklab, var(--urgent) 10%, transparent); }
+    .check[data-prio="1"] { border-color: var(--soon); background: color-mix(in oklab, var(--soon) 10%, transparent); }
+    .check[data-prio="2"] { border-color: var(--info); background: color-mix(in oklab, var(--info) 8%, transparent); }
+    .check:hover { color: var(--ok); }
+
+    .card.is-done .check,
+    .card.is-completing .check {
+      border-color: var(--ok);
+      background: var(--ok);
+      color: var(--bg);
+    }
+
+    .card-title {
+      font-size: 1.03rem;
+      font-weight: 430;
+      line-height: 1.38;
+      overflow-wrap: anywhere;
+      transition: color 200ms ease;
+    }
+
+    .card.is-done .card-title { color: var(--dim); }
+    .card.is-completing .card-title { color: var(--dim); text-decoration: line-through; text-decoration-color: var(--dim); }
+
+    .card-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.3rem 0.6rem;
+      margin-top: 0.38rem;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      line-height: 1.1rem;
+    }
+
+    .prio { font-weight: 600; letter-spacing: 0.02em; }
+    .p0 { color: var(--urgent); }
+    .p1 { color: var(--soon); }
+    .p2 { color: var(--info); }
+    .p3 { color: var(--dim); }
+    .due.late { color: var(--urgent); }
+    .due.soon { color: var(--soon); }
+    .star { color: var(--soon); }
+    .sched { color: var(--info); }
+    .progress.is-complete { color: var(--ok); }
+    .where,
+    .notes-mark,
+    .repeat { color: var(--dim); }
+    .card.is-done .card-meta > * { color: var(--dim); }
+
+    .tag {
+      padding: 0 0.42rem;
+      border-radius: 0.25rem;
+      background: color-mix(in oklab, var(--c) 17%, transparent);
+      color: color-mix(in oklab, var(--c) 68%, var(--tag-ink));
+    }
+
+    .card.is-done .tag { background: color-mix(in oklab, var(--c) 9%, transparent); }
+
+    .card.dragging {
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 100;
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow);
+      cursor: grabbing;
+      pointer-events: none;
+      transition: none;
+      will-change: transform;
+    }
+
+    .placeholder {
+      flex: none;
+      border: 1px dashed var(--border-strong);
+      border-radius: 0.5rem;
+    }
+
+    .is-dragging,
+    .is-dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+
+    /* Lists: today and upcoming */
+
+    .list-view {
+      height: 100%;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border) transparent;
+    }
+
+    .list {
+      max-width: 46rem;
+      margin-left: max(0px, calc((100% - var(--width)) / 2));
+      padding-top: 0.2rem;
+      padding-bottom: 4rem;
+    }
+
+    .list-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 0.4rem 0.9rem;
+      margin-bottom: 1.2rem;
+    }
+
+    .list-head h2 {
+      font-size: 1.55rem;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      line-height: 1.2;
+    }
+
+    .list-head span {
+      color: var(--dim);
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+    }
+
+    .list-add { margin-bottom: 1.6rem; }
+    .group + .group { margin-top: 1.7rem; }
+
+    .group-head {
+      display: flex;
+      align-items: baseline;
+      gap: 0.6rem;
+      margin-bottom: 0.6rem;
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      font-weight: 500;
+    }
+
+    .group-head .count,
+    .group-head .meta { color: var(--dim); font-weight: 400; }
+    .group-head.is-late { color: var(--urgent); }
+
+    .empty-state {
+      padding: 2.5rem 0;
+      color: var(--dim);
+      font-size: 1.1rem;
+    }
+
+    /* Bottom bar (phones) */
+
+    .bottom { display: none; }
+
+    /* Menus */
+
+    .menu {
+      position: fixed;
+      z-index: 200;
+      min-width: 11rem;
+      padding: 0.3rem;
+      border: 1px solid var(--border-strong);
+      border-radius: 0.5rem;
+      background: var(--bg);
+      box-shadow: var(--shadow);
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      animation: rise 140ms var(--expo);
+    }
+
+    .menu > button,
+    .menu > a {
+      display: block;
+      width: 100%;
+      padding: 0.48rem 0.65rem;
+      border-radius: 0.3rem;
+      color: var(--muted);
+      text-align: left;
+    }
+
+    .menu > button:not(:disabled):hover,
+    .menu > a:hover { background: var(--paper); color: var(--text); }
+    .menu .danger:not(:disabled):hover { color: var(--urgent); }
+
+    .menu-row {
+      display: flex;
+      align-items: center;
+      gap: 0.15rem;
+      padding: 0.3rem 0.65rem;
+      color: var(--dim);
+    }
+
+    .menu-row span { margin-right: auto; padding-right: 0.6rem; }
+    .menu-row button { padding: 0.15rem 0.4rem; border-radius: 0.25rem; color: var(--muted); }
+    .menu-row button:hover { color: var(--text); }
+    .menu-row button[aria-pressed="true"] { background: var(--paper); color: var(--text); }
+    .menu { max-width: min(20rem, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow-y: auto; }
+    .menu > button { display: flex; justify-content: space-between; gap: 1.5rem; }
+    .menu-hint { color: var(--dim); }
+    .menu > button:disabled { opacity: 1; color: var(--dim); }
+    .menu-row { flex-wrap: wrap; }
+    .menu-row span { min-width: 3.4rem; }
+    .menu-row .tagged { display: inline-flex; align-items: center; gap: 0.3rem; }
+    .menu-row .tagged::before { content: ""; width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--c); }
+    .menu hr { margin: 0.3rem 0.4rem; border: 0; border-top: 1px solid var(--border); }
+
+    /* Dialogs */
+
+    dialog {
+      width: min(100% - 2rem, 35rem);
+      max-width: none;
+      max-height: min(100% - 4rem, 48rem);
+      margin: auto;
+      padding: 0;
+      border: 1px solid var(--border-strong);
+      border-radius: 0.65rem;
+      background: var(--bg);
+      color: var(--text);
+      box-shadow: var(--shadow);
+      overscroll-behavior: contain;
+    }
+
+    dialog[open] { animation: rise 220ms var(--expo); }
+    dialog::backdrop { background: var(--scrim); }
+    dialog[open]::backdrop { animation: fade 220ms ease; }
+
+    @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+    @keyframes drop { from { opacity: 0; transform: translateY(-8px); } }
+    @keyframes fade { from { opacity: 0; } }
+    @keyframes sheet { from { transform: translateY(100%); } }
+
+    .sheet {
+      display: flex;
+      flex-direction: column;
+      gap: 1.1rem;
+      padding: 1.4rem 1.5rem 1.2rem;
+    }
+
+    .sheet:focus { outline: none; }
+    .grip { display: none; }
+
+    .sheet-head {
+      font-size: 1.5rem;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      line-height: 1.2;
+    }
+
+    .sheet-text {
+      color: var(--muted);
+      font-size: 1rem;
+      line-height: 1.5;
+    }
+
+    .e-head {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: start;
+      gap: 0.75rem;
+    }
+
+    .e-title {
+      width: 100%;
+      font-size: 1.5rem;
+      font-weight: 500;
+      letter-spacing: -0.02em;
+      line-height: 1.25;
+      overflow: hidden;
+      resize: none;
+    }
+
+    .star-toggle {
+      padding: 0.25rem 0.5rem;
+      border-radius: 0.3rem;
+      color: var(--dim);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      white-space: nowrap;
+      transition: color var(--ui), background-color var(--ui);
+    }
+
+    .star-toggle:hover { color: var(--text); }
+    .star-toggle[aria-pressed="true"] { background: color-mix(in oklab, var(--soon) 14%, transparent); color: var(--soon); }
+
+    .fields {
+      display: grid;
+      grid-template-columns: 5rem minmax(0, 1fr);
+      align-items: center;
+      gap: 0.7rem 1rem;
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+    }
+
+    .label { color: var(--dim); font-size: 0.7rem; }
+
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    .seg {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 0.15rem;
+    }
+
+    .seg button {
+      padding: 0.22rem 0.48rem;
+      border-radius: 0.28rem;
+      color: var(--dim);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      line-height: 1.05rem;
+      transition: color var(--ui), background-color var(--ui);
+    }
+
+    .seg button:hover { color: var(--text); }
+    .seg button[aria-pressed="true"] { background: var(--paper); color: var(--text); }
+    .seg .p0[aria-pressed="true"] { color: var(--urgent); }
+    .seg .p1[aria-pressed="true"] { color: var(--soon); }
+    .seg .p2[aria-pressed="true"] { color: var(--info); }
+
+    .e-date {
+      min-width: 7.8rem;
+      min-height: 1.6rem;
+      padding: 0.22rem 0.5rem;
+      border-radius: 0.28rem;
+      background: var(--paper);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+    }
+
+    .e-date:focus { outline: 1px solid var(--border-strong); }
+
+    .new-tag {
+      width: 7.5rem;
+      padding: 0.22rem 0.6rem;
+      border: 1px dashed var(--border-strong);
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      line-height: 1rem;
+    }
+
+    .new-tag:focus { border-color: var(--dim); }
+
+    .more {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.3rem 1rem;
+      margin-top: -0.2rem;
+    }
+
+    .more:empty { display: none; }
+
+    .more button {
+      color: var(--dim);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      transition: color var(--ui);
+    }
+
+    .more button:hover { color: var(--text); }
+
+    .checklist {
+      display: grid;
+      gap: 0.15rem;
+    }
+
+    .checklist-head {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 0.25rem;
+      color: var(--dim);
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+    }
+
+    .items { display: grid; gap: 0.1rem; list-style: none; }
+
+    .item {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 0.6rem;
+      padding: 0.15rem 0;
+    }
+
+    .mini-check {
+      display: grid;
+      width: 0.95rem;
+      height: 0.95rem;
+      place-items: center;
+      border: 1.5px solid var(--dim);
+      border-radius: 0.22rem;
+      color: transparent;
+    }
+
+    .mini-check svg { width: 0.58rem; height: 0.58rem; }
+    .mini-check[aria-pressed="true"] { border-color: var(--ok); background: var(--ok); color: var(--bg); }
+
+    .item-text,
+    .item-new {
+      width: 100%;
+      padding: 0.2rem 0;
+      font-size: 1rem;
+      line-height: 1.35;
+    }
+
+    .item-text.is-done { color: var(--dim); text-decoration: line-through; }
+    .item .icon-button { width: 1.3rem; height: 1.3rem; opacity: 0; }
+    .item:hover .icon-button,
+    .item:focus-within .icon-button { opacity: 1; }
+    .item-new-row { grid-template-columns: auto minmax(0, 1fr); }
+    .item-new-row .mini-check { border-style: dashed; }
+
+    .e-notes {
+      width: 100%;
+      min-height: 5rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+      font-size: 1.02rem;
+      line-height: 1.55;
+      overflow: hidden;
+      resize: none;
+    }
+
+    .links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      margin-top: -0.4rem;
+    }
+
+    .links a {
+      max-width: 100%;
+      overflow: hidden;
+      padding: 0.15rem 0.5rem;
+      border-radius: 0.28rem;
+      background: var(--paper);
+      color: var(--info);
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .sheet-foot {
+      display: flex;
+      align-items: center;
+      gap: 1.1rem;
+      padding-top: 0.9rem;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+    }
+
+    .stamp { margin-right: auto; color: var(--dim); font-size: 0.66rem; }
+    .text-button { color: var(--muted); transition: color var(--ui); }
+    .text-button:hover { color: var(--text); }
+    .danger { color: var(--dim); transition: color var(--ui); }
+    .danger:hover { color: var(--urgent); }
+
+    .primary {
+      padding: 0.4rem 1rem;
+      border-radius: 0.3rem;
+      background: var(--text);
+      color: var(--bg);
+      font-weight: 600;
+    }
+
+    /* Palette */
+
+    #palette {
+      width: min(100% - 2rem, 38rem);
+      margin: 13vh auto auto;
+    }
+
+    #palette[open] { animation: drop 180ms var(--expo); }
+
+    .pal-input {
+      width: 100%;
+      padding: 1rem 1.15rem;
+      border-bottom: 1px solid var(--border);
+      font-size: 1.15rem;
+    }
+
+    .pal-list {
+      max-height: min(58vh, 28rem);
+      padding: 0.35rem;
+      overflow-y: auto;
+      list-style: none;
+    }
+
+    .pal-section {
+      padding: 0.6rem 0.7rem 0.3rem;
+      color: var(--dim);
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+    }
+
+    .pal-item {
+      display: grid;
+      grid-template-columns: 1.6rem minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 0.6rem;
+      padding: 0.5rem 0.7rem;
+      border-radius: 0.4rem;
+      cursor: pointer;
+    }
+
+    .pal-item[aria-selected="true"] { background: var(--paper); }
+
+    .pal-icon {
+      color: var(--dim);
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      text-align: center;
+    }
+
+    .pal-icon.p0 { color: var(--urgent); }
+    .pal-icon.p1 { color: var(--soon); }
+    .pal-icon.p2 { color: var(--info); }
+
+    .pal-icon.dot::before {
+      content: "";
+      display: inline-block;
+      width: 0.55rem;
+      height: 0.55rem;
+      border-radius: 50%;
+      background: var(--c);
+    }
+
+    .pal-label {
+      overflow: hidden;
+      font-size: 1rem;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .pal-label.is-command { font-family: var(--font-mono); font-size: 0.8rem; }
+    .pal-label.is-done { color: var(--dim); }
+
+    .pal-meta {
+      color: var(--dim);
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      white-space: nowrap;
+    }
+
+    .pal-foot {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.3rem 1.2rem;
+      padding: 0.6rem 1.15rem;
+      border-top: 1px solid var(--border);
+      color: var(--dim);
+      font-family: var(--font-mono);
+      font-size: 0.64rem;
+    }
+
+    .pal-empty {
+      padding: 1.4rem 0.7rem;
+      color: var(--dim);
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+    }
+
+    /* Tags and colours */
+
+    .tag-list {
+      display: grid;
+      gap: 0.35rem;
+      list-style: none;
+    }
+
+    .tag-row {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto auto;
+      align-items: center;
+      gap: 0.35rem 0.7rem;
+      font-family: var(--font-mono);
+    }
+
+    .tag-name {
+      justify-self: start;
+      min-width: 4ch;
+      max-width: 100%;
+      padding: 0.18rem 0.55rem;
+      border-radius: 0.3rem;
+      background: color-mix(in oklab, var(--c) 17%, transparent);
+      color: color-mix(in oklab, var(--c) 68%, var(--tag-ink));
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      line-height: 1.2rem;
+    }
+
+    .tag-name:focus { outline: 1px solid color-mix(in oklab, var(--c) 60%, transparent); }
+    .tag-count { color: var(--dim); font-size: 0.7rem; }
+
+    .swatch {
+      position: relative;
+      flex: none;
+      width: 1.05rem;
+      height: 1.05rem;
+      border-radius: 50%;
+      background: var(--c);
+      box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+      transition: transform 160ms var(--expo);
+    }
+
+    .swatch:hover { transform: scale(1.12); }
+    .swatch[aria-expanded="true"] { outline: 2px solid var(--text); outline-offset: 2px; }
+
+    .colors {
+      display: grid;
+      grid-column: 1 / -1;
+      gap: 0.7rem;
+      margin: 0.3rem 0 0.6rem;
+      padding: 0.8rem;
+      border: 1px solid var(--border);
+      border-radius: 0.5rem;
+      background: var(--card);
+    }
+
+    .color-grid {
+      display: grid;
+      grid-template-columns: repeat(8, 1.65rem);
+      gap: 0.6rem 0.75rem;
+    }
+
+    .color-grid .swatch {
+      width: 1.65rem;
+      height: 1.65rem;
+    }
+
+    .color-grid .swatch[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 2px; }
+
+    .color-custom {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+    }
+
+    .color-custom .hex {
+      width: 6.2rem;
+      padding: 0.25rem 0.5rem;
+      border-radius: 0.28rem;
+      background: var(--paper);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+    }
+
+    .color-custom .hex:focus { outline: 1px solid var(--border-strong); }
+
+    .picker {
+      position: relative;
+      overflow: hidden;
+      width: 1.65rem;
+      height: 1.65rem;
+      border-radius: 50%;
+      background: conic-gradient(#d87a6b, #c38c37, #90a250, #3eaf86, #32a5d4, #988bdd, #d2779c, #d87a6b);
+      cursor: pointer;
+    }
+
+    .picker input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      cursor: pointer;
+    }
+
+    .tag-new {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 0.35rem 0.7rem;
+      font-family: var(--font-mono);
+    }
+
+    .tag-new input {
+      min-width: 0;
+      padding: 0.35rem 0.55rem;
+      border: 1px dashed var(--border-strong);
+      border-radius: 0.3rem;
+      font-size: 0.78rem;
+    }
+
+    .tag-new input:focus { border-color: var(--dim); }
+    .tag-new .text-button { font-size: 0.74rem; }
+    .tags-empty { color: var(--dim); font-family: var(--font-mono); font-size: 0.72rem; line-height: 1.5; }
+
+    /* Help */
+
+    .help {
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr);
+      gap: 0.45rem 1.2rem;
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      line-height: 1.3rem;
+    }
+
+    .help dt { color: var(--text); }
+    .help dd { color: var(--muted); }
+    .help h3 { grid-column: 1 / -1; margin-top: 0.6rem; color: var(--dim); font-size: 0.68rem; font-weight: 400; }
+
+    .feed {
+      width: 100%;
+      padding: 0.5rem 0.6rem;
+      border-radius: 0.3rem;
+      background: var(--paper);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+    }
+
+    /* Toast */
+
+    .toast {
+      position: fixed;
+      bottom: calc(1.25rem + env(safe-area-inset-bottom));
+      left: 50%;
+      z-index: 300;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      max-width: calc(100vw - 2rem);
+      padding: 0.62rem 0.95rem;
+      border-radius: 0.5rem;
+      background: var(--text);
+      color: var(--bg);
+      box-shadow: var(--shadow);
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      line-height: 1.1rem;
+      transform: translateX(-50%);
+      transition: opacity 200ms ease, transform 260ms var(--expo);
+    }
+
+    .toast.is-hidden {
+      opacity: 0;
+      transform: translate(-50%, 0.6rem);
+      pointer-events: none;
+    }
+
+    .toast span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .has-selection .toast { bottom: calc(4.6rem + env(safe-area-inset-bottom)); }
+
+    /* Multi-select */
+
+    .card.is-selected {
+      border-color: color-mix(in oklab, var(--accent) 70%, var(--border));
+      box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 70%, transparent);
+      background: color-mix(in oklab, var(--paper) 55%, var(--card));
+    }
+
+    .selbar {
+      position: fixed;
+      bottom: calc(1.1rem + env(safe-area-inset-bottom));
+      left: 50%;
+      z-index: 250;
+      display: flex;
+      align-items: center;
+      gap: 1.1rem;
+      max-width: calc(100vw - 2rem);
+      padding: 0.55rem 0.6rem 0.55rem 1rem;
+      border: 1px solid var(--border-strong);
+      border-radius: 0.55rem;
+      background: var(--bg);
+      box-shadow: var(--shadow);
+      color: var(--muted);
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      transform: translateX(-50%);
+      animation: rise 160ms var(--expo);
+    }
+
+    .selbar strong { color: var(--text); font-weight: 600; white-space: nowrap; }
+    .selbar button { white-space: nowrap; transition: color var(--ui); }
+    .selbar button:hover,
+    .selbar button[aria-expanded="true"] { color: var(--text); }
+    .selbar .danger:hover { color: var(--urgent); }
+    .selbar .close { padding: 0.15rem 0.45rem; border-radius: 0.25rem; background: var(--paper); }
+
+    /* Compact density */
+
+    .compact .cards { gap: 0.35rem; }
+    .compact .card { padding: 0.48rem 0.75rem 0.5rem 0.65rem; gap: 0.55rem; }
+    .compact .card-title { font-size: 0.97rem; line-height: 1.3; }
+    .compact .check { margin-top: 0.12rem; }
+    .compact .card-meta { margin-top: 0.18rem; gap: 0.2rem 0.5rem; }
+    .compact .card-meta .tag,
+    .compact .card-meta .notes-mark,
+    .compact .card-meta .where { display: none; }
+    .compact .card-meta:not(:has(> :not(.tag, .notes-mark, .where))) { display: none; }
+    .toast button { flex: none; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+
+    @media (hover: none) {
+      .col-head .col-more,
+      .item .icon-button { opacity: 1; }
+      .keys { visibility: hidden; }
+    }
+
+    @media (max-width: 40rem) {
+      :root { --gutter: 1rem; }
+
+      .top { gap: 1rem; padding-top: 1rem; padding-bottom: 0.8rem; }
+      .brand { font-size: 1.55rem; }
+      .tabs,
+      .search-button { display: none; }
+      .toolbar { padding-bottom: 0.7rem; }
+      .rule { margin-bottom: 0.75rem; }
+
+      .board {
+        gap: 0.75rem;
+        padding-inline: var(--gutter);
+        scroll-padding-inline: var(--gutter);
+        scroll-snap-type: x mandatory;
+      }
+
+      .is-dragging .board { scroll-snap-type: none; }
+
+      .col {
+        flex: 0 0 calc(100% - 1.25rem);
+        min-width: 0;
+        max-width: none;
+        scroll-snap-align: start;
+      }
+
+      .add-col { scroll-snap-align: end; }
+      .card { padding: 0.78rem 0.85rem 0.8rem 0.75rem; }
+      .card-title { font-size: 1.06rem; }
+      .card-meta { font-size: 0.72rem; }
+
+      .bottom {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        align-items: center;
+        padding: 0.3rem 0.5rem calc(0.3rem + env(safe-area-inset-bottom));
+        border-top: 1px solid var(--border);
+        background: var(--bg);
+      }
+
+      .bottom button {
+        display: grid;
+        justify-items: center;
+        gap: 0.15rem;
+        padding: 0.35rem 0;
+        color: var(--dim);
+        font-family: var(--font-mono);
+        font-size: 0.62rem;
+        line-height: 0.8rem;
+        transition: color var(--ui);
+      }
+
+      .bottom svg { width: 1.3rem; height: 1.3rem; }
+      .bottom [aria-current="page"] { color: var(--text); }
+      .bottom .badge { margin-left: 0.2rem; }
+
+      .bottom .fab {
+        display: grid;
+        width: 2.85rem;
+        height: 2.85rem;
+        padding: 0;
+        place-items: center;
+        justify-self: center;
+        border-radius: 50%;
+        background: var(--text);
+        color: var(--bg);
+      }
+
+      .bottom .fab svg { width: 1.25rem; height: 1.25rem; }
+
+      dialog {
+        width: 100%;
+        max-height: 92dvh;
+        margin: auto 0 0;
+        border-width: 1px 0 0;
+        border-radius: 0.9rem 0.9rem 0 0;
+      }
+
+      dialog[open] { animation: sheet 280ms var(--expo); }
+
+      #palette {
+        width: 100%;
+        max-height: 80dvh;
+        margin: 0 0 auto;
+        padding-top: env(safe-area-inset-top);
+        border-width: 0 0 1px;
+        border-radius: 0 0 0.9rem 0.9rem;
+      }
+
+      #palette[open] { animation: drop 220ms var(--expo); }
+      .pal-foot { display: none; }
+
+      .sheet {
+        gap: 1rem;
+        padding: 0.55rem 1.2rem calc(1rem + env(safe-area-inset-bottom));
+      }
+
+      .grip {
+        display: block;
+        width: 2.25rem;
+        height: 4px;
+        margin: 0 auto 0.35rem;
+        border-radius: 2px;
+        background: var(--border-strong);
+      }
+
+      .fields { grid-template-columns: 4.3rem minmax(0, 1fr); }
+      .seg button { padding: 0.32rem 0.52rem; font-size: 0.76rem; }
+      .chip { font-size: 0.74rem; }
+      .toast,
+      .selbar { bottom: calc(5rem + env(safe-area-inset-bottom)); }
+      .has-selection .toast { bottom: calc(8.4rem + env(safe-area-inset-bottom)); }
+      .selbar { gap: 0.9rem; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after, dialog[open], dialog[open]::backdrop {
+        animation-duration: 1ms !important;
+        transition-duration: 1ms !important;
+      }
+    }
+  </style>
+</head>
+<body data-pin-length="__PIN_LENGTH__">
+  <main class="lock" id="lock" hidden>
+    <form id="unlock" autocomplete="off">
+      <h1 class="lock-brand">kanban</h1>
+      <label class="pin-field" id="pin-field">
+        <input id="pin" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="PIN">
+        <span class="pin-dots" id="pin-dots" aria-hidden="true"></span>
+      </label>
+      <p class="lock-note" id="lock-note" role="alert">enter PIN</p>
+    </form>
+  </main>
+
+  <div class="app" id="app" hidden>
+    <header class="top wrap">
+      <a class="brand" href="/kanban/">kanban</a>
+      <nav class="tabs" aria-label="Views">
+        <button class="tab" type="button" data-view="board">board</button>
+        <button class="tab" type="button" data-view="today">today<span class="badge today-badge"></span></button>
+        <button class="tab" type="button" data-view="upcoming">upcoming</button>
+      </nav>
+      <div class="top-actions">
+        <span class="sync is-quiet" id="sync" aria-live="polite"></span>
+        <button class="search-button" id="search-button" type="button">search <kbd>⌘K</kbd></button>
+        <button class="pill" id="theme" type="button" aria-label="Toggle theme"></button>
+        <button class="pill" id="more" type="button" aria-label="More" aria-haspopup="menu" aria-expanded="false">⋯</button>
+      </div>
+    </header>
+
+    <div class="toolbar wrap" id="toolbar">
+      <div class="chips" id="chips" aria-label="Filter by tag"></div>
+      <button class="sort-button" id="sort-button" type="button" title="Change sort order"></button>
+    </div>
+    <div class="rule wrap"></div>
+
+    <div class="views">
+      <section class="view" id="view-board" aria-label="Board">
+        <div class="board wrap" id="board">
+          <div class="cols" id="cols"></div>
+          <button class="add-col" id="add-col" type="button">+ column</button>
+        </div>
+      </section>
+      <section class="view list-view" id="view-today" aria-label="Today" hidden>
+        <div class="list wrap">
+          <div class="list-head"><h2>today</h2><span id="today-date"></span></div>
+          <form class="list-add" id="today-add">
+            <input id="today-input" placeholder="Add to today" aria-label="Add to today" autocomplete="off" enterkeyhint="done">
+            <div class="parse" id="today-parse"></div>
+          </form>
+          <div id="today-groups"></div>
+        </div>
+      </section>
+      <section class="view list-view" id="view-upcoming" aria-label="Upcoming" hidden>
+        <div class="list wrap">
+          <div class="list-head"><h2>upcoming</h2><span>due dates and snoozed cards, by day</span></div>
+          <div id="upcoming-groups"></div>
+        </div>
+      </section>
+    </div>
+
+    <nav class="bottom" aria-label="Views">
+      <button type="button" data-view="board"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3.5" y="4" width="5" height="16" rx="1.2"/><rect x="10.5" y="4" width="5" height="11" rx="1.2"/><rect x="17.5" y="4" width="3" height="7" rx="1"/></svg>board</button>
+      <button type="button" data-view="today"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></svg><span>today<span class="badge today-badge"></span></span></button>
+      <button class="fab" type="button" id="fab" aria-label="New card"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button type="button" data-view="upcoming"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>upcoming</button>
+      <button type="button" id="search-tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg>search</button>
+    </nav>
+  </div>
+
+  <dialog id="editor" aria-label="Card">
+    <div class="sheet" tabindex="-1">
+      <div class="grip"></div>
+      <div class="e-head">
+        <textarea class="e-title" id="e-title" rows="1" maxlength="500" placeholder="Untitled" aria-label="Title"></textarea>
+        <button class="star-toggle" id="e-star" type="button" aria-pressed="false">☆ today</button>
+      </div>
+      <div class="fields">
+        <span class="label">column</span><div class="seg" id="e-col"></div>
+        <span class="label">priority</span><div class="seg" id="e-prio"></div>
+        <span class="label">due</span>
+        <div class="row"><input class="e-date" id="e-due" type="date" aria-label="Due date"><div class="seg" id="e-due-quick"></div></div>
+        <span class="label">tags</span>
+        <div class="row"><span class="row" id="e-tags"></span><input class="new-tag" id="e-new-tag" maxlength="40" placeholder="+ tag" aria-label="Add a tag" autocomplete="off" enterkeyhint="done"></div>
+        <span class="label" data-field="snooze">snooze</span>
+        <div class="row" data-field="snooze"><input class="e-date" id="e-start" type="date" aria-label="Hidden until"><div class="seg" id="e-start-quick"></div></div>
+        <span class="label" data-field="repeat">repeat</span>
+        <div class="seg" id="e-repeat" data-field="repeat"></div>
+      </div>
+      <div class="more" id="e-more"></div>
+      <div class="checklist" id="e-checklist-box">
+        <div class="checklist-head"><span>checklist</span><span id="e-progress"></span></div>
+        <ul class="items" id="e-items"></ul>
+        <div class="item item-new-row"><span class="mini-check"></span><input class="item-new" id="e-item" maxlength="300" placeholder="Add an item" aria-label="New checklist item" enterkeyhint="done"></div>
+      </div>
+      <textarea class="e-notes" id="e-notes" placeholder="Notes" aria-label="Notes"></textarea>
+      <div class="links" id="e-links"></div>
+      <footer class="sheet-foot">
+        <span class="stamp" id="e-stamp"></span>
+        <button class="danger" id="e-delete" type="button">delete</button>
+        <button class="text-button" id="e-complete" type="button">complete</button>
+        <button class="primary" type="button" data-close>done</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <dialog id="adder" aria-label="New card">
+    <form class="sheet" id="adder-form" tabindex="-1">
+      <div class="grip"></div>
+      <textarea class="e-title" id="a-input" rows="1" maxlength="500" placeholder="What needs doing?" aria-label="New card" enterkeyhint="done"></textarea>
+      <div class="parse" id="a-parse"></div>
+      <div class="fields"><span class="label">column</span><div class="seg" id="a-col"></div></div>
+      <footer class="sheet-foot">
+        <span class="stamp keys">↵ add another · esc close</span>
+        <button class="primary" type="submit">add</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="palette" aria-label="Search and commands">
+    <input class="pal-input" id="pal-input" placeholder="Search, run a command, or type a card" aria-label="Search" autocomplete="off" spellcheck="false" enterkeyhint="go">
+    <ul class="pal-list" id="pal-list" role="listbox"></ul>
+    <div class="pal-foot"><span><kbd>↑↓</kbd> choose</span><span><kbd>↵</kbd> open</span><span><kbd>esc</kbd> close</span></div>
+  </dialog>
+
+  <dialog id="tags" aria-label="Tags">
+    <div class="sheet" tabindex="-1">
+      <div class="grip"></div>
+      <h2 class="sheet-head">tags</h2>
+      <ul class="tag-list" id="tag-list"></ul>
+      <p class="tags-empty" id="tags-empty">No tags yet. Create one here, or type #name when adding a card.</p>
+      <form class="tag-new" id="tag-new">
+        <button class="swatch" id="tag-new-swatch" type="button" aria-label="Colour for the new tag" aria-expanded="false"></button>
+        <input id="tag-new-name" maxlength="40" placeholder="new tag" aria-label="New tag name" autocomplete="off" enterkeyhint="done">
+        <button class="text-button" type="submit">add</button>
+      </form>
+      <footer class="sheet-foot">
+        <span class="stamp">tap a dot to recolour</span>
+        <button class="primary" type="button" data-close>done</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <dialog id="help" aria-label="Shortcuts">
+    <div class="sheet" tabindex="-1">
+      <div class="grip"></div>
+      <h2 class="sheet-head">shortcuts</h2>
+      <dl class="help">
+        <dt>⌘K or /</dt><dd>search, commands, or create</dd>
+        <dt>n</dt><dd>new card</dd>
+        <dt>b · t · u</dt><dd>board · today · upcoming</dd>
+        <dt>⌘Z</dt><dd>undo the last change</dd>
+        <h3>on a selected card</h3>
+        <dt>↑ ↓ ← →</dt><dd>move the selection</dd>
+        <dt>alt + arrows</dt><dd>move the card</dd>
+        <dt>↵ or e</dt><dd>open</dd>
+        <dt>x</dt><dd>complete or reopen</dd>
+        <dt>s</dt><dd>star for today</dd>
+        <dt>0 – 3</dt><dd>set priority</dd>
+        <dt>⌫</dt><dd>delete</dd>
+        <dt>. or right-click</dt><dd>quick actions: due, snooze, move, tag, duplicate… (long-press on a phone) · arrows to choose</dd>
+        <dt>⌘-click · shift-click</dt><dd>select several cards · shift + ↑ ↓ extends the selection</dd>
+        <h3>vim</h3>
+        <dt>h j k l</dt><dd>move the selection (picks a card when none is)</dd>
+        <dt>H J K L</dt><dd>move the card</dd>
+        <dt>gg · G</dt><dd>first · last card in the column</dd>
+        <dt>i · o</dt><dd>open · new card in this column</dd>
+        <dt>dd · yy</dt><dd>delete · duplicate</dd>
+        <dt>:</dt><dd>commands</dd>
+        <h3>when typing a card</h3>
+        <dt>#name</dt><dd>tag (created if new)</dd>
+        <dt>!0 … !3</dt><dd>priority</dd>
+        <dt>@fri @+3d @14/10</dt><dd>due date · also today, tom, nextweek, eom</dd>
+        <dt>~mon</dt><dd>snooze: hidden from the board until then</dd>
+        <dt>*weekly *mon *3d</dt><dd>repeat · daily, weekdays, weekly, monthly, yearly</dd>
+        <dt>tab</dt><dd>complete what the faint text suggests after # ! @ ~ * · ↑ ↓ or ctrl-n/p to choose another · esc hides the list</dd>
+      </dl>
+      <footer class="sheet-foot"><span class="stamp">completing a repeating card schedules the next one</span><button class="primary" type="button" data-close>done</button></footer>
+    </div>
+  </dialog>
+
+  <dialog id="calendar" aria-label="Calendar feed">
+    <div class="sheet" tabindex="-1">
+      <div class="grip"></div>
+      <h2 class="sheet-head">calendar feed</h2>
+      <p class="sheet-text">Subscribe once and every open card with a due date shows up as an all-day event with a 9:00 reminder. Anyone with the link can read it, so keep it private.</p>
+      <input class="feed" id="feed" readonly aria-label="Calendar feed address">
+      <footer class="sheet-foot">
+        <span class="stamp" id="feed-note"></span>
+        <button class="text-button" id="feed-copy" type="button">copy</button>
+        <a class="primary" id="feed-subscribe" href="#">subscribe</a>
+      </footer>
+    </div>
+  </dialog>
+
+  <div class="selbar" id="selbar" role="toolbar" aria-label="Selected cards" hidden>
+    <strong id="sel-count"></strong>
+    <button type="button" id="sel-complete">complete</button>
+    <button type="button" id="sel-more" aria-haspopup="menu" aria-expanded="false">actions ▾</button>
+    <button type="button" class="danger" id="sel-delete">delete</button>
+    <button type="button" class="close" id="sel-clear" aria-label="Clear selection">esc</button>
+  </div>
+
+  <div class="toast is-hidden" id="toast" role="status" aria-live="polite"><span id="toast-text"></span><button id="toast-action" type="button">undo</button></div>
+
+  <script>
+  (() => {
+    "use strict";
+
+    const API = "/kanban/api";
+    const PALETTE = [["clay", "#d87a6b"], ["rust", "#d38151"], ["amber", "#c38c37"], ["ochre", "#ae9740"], ["olive", "#90a250"],
+      ["moss", "#66ac69"], ["jade", "#3eaf86"], ["teal", "#00afaf"], ["sky", "#32a5d4"], ["blue", "#6f97e2"], ["iris", "#988bdd"],
+      ["plum", "#bd7dc1"], ["rose", "#d2779c"], ["stone", "#9e8f83"], ["slate", "#738292"]];
+    // New tags take colours in this order so neighbouring tags never look alike.
+    const ASSIGN = [0, 7, 2, 9, 5, 11, 1, 8, 4, 10, 6, 12, 3, 13, 14].map(index => PALETTE[index][1]);
+    const PRIORITIES = [null, 0, 1, 2, 3];
+    const SORTS = ["manual", "priority", "due"];
+    const VIEWS = ["board", "today", "upcoming"];
+    const REPEATS = [[null, "none"], ["daily", "daily"], ["weekdays", "weekdays"], ["weekly", "weekly"], ["monthly", "monthly"], ["yearly", "yearly"]];
+    const REPEAT_WORDS = {day: "daily", daily: "daily", weekday: "weekdays", weekdays: "weekdays", week: "weekly", weekly: "weekly",
+      biweekly: "biweekly", month: "monthly", monthly: "monthly", year: "yearly", yearly: "yearly", annually: "yearly"};
+    const COLLECTIONS = {column: "columns", tag: "tags", card: "cards"};
+    const WEEKDAYS = {sun: 0, sunday: 0, mon: 1, monday: 1, tue: 2, tues: 2, tuesday: 2, wed: 3, wednesday: 3,
+      thu: 4, thur: 4, thurs: 4, thursday: 4, fri: 5, friday: 5, sat: 6, saturday: 6};
+    const CHECK = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.3 5 8.6l4.6-5"/></svg>';
+    const ICONS = {
+      dark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.64 5.64l1.56 1.56M16.8 16.8l1.56 1.56M18.36 5.64 16.8 7.2M7.2 16.8l-1.56 1.56"/></svg>',
+      light: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+    };
+
+    const root = document.documentElement;
+    const $ = (selector, scope = document) => scope.querySelector(selector);
+    const $$ = (selector, scope = document) => [...scope.querySelectorAll(selector)];
+    const phone = window.matchMedia("(max-width: 40rem)");
+    const touchDevice = window.matchMedia("(hover: none)");
+    const editor = $("#editor");
+    const adder = $("#adder");
+    const palette = $("#palette");
+    const tagsDialog = $("#tags");
+    const boardEl = $("#board");
+
+    const el = (tag, className, text) => {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text != null) node.textContent = text;
+      return node;
+    };
+    const button = (className, text, onClick) => {
+      const node = el("button", className, text);
+      node.type = "button";
+      if (onClick) node.addEventListener("click", onClick);
+      return node;
+    };
+    const saved = {
+      get(key, fallback) {
+        try { const value = localStorage.getItem(key); return value == null ? fallback : JSON.parse(value); } catch { return fallback; }
+      },
+      set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} },
+      drop(key) { try { localStorage.removeItem(key); } catch {} },
+    };
+    const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    const put = (kind, item) => ({op: "put", kind, item});
+    const del = (kind, id) => ({op: "del", kind, id});
+    const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+    const short = text => (text.length > 30 ? `${text.slice(0, 29)}…` : text) || "untitled";
+
+    // Dates: local calendar days stored as YYYY-MM-DD.
+
+    const pad = value => String(value).padStart(2, "0");
+    const iso = date => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    const fromIso = text => { const [y, m, d] = text.split("-").map(Number); return new Date(y, m - 1, d); };
+    const startOfToday = () => { const date = new Date(); date.setHours(0, 0, 0, 0); return date; };
+    const addDays = (date, days) => { const next = new Date(date); next.setDate(next.getDate() + days); return next; };
+    const daysFromToday = text => Math.round((fromIso(text) - startOfToday()) / 864e5);
+    const fmt = (text, options) => fromIso(text).toLocaleDateString("en-GB", options).toLowerCase();
+    const shortDate = text => fmt(text, {day: "numeric", month: "short"});
+    const validDate = (y, m, d) => {
+      const date = new Date(y, m - 1, d);
+      return date.getFullYear() === y && date.getMonth() === m - 1 && date.getDate() === d ? iso(date) : null;
+    };
+
+    function addMonths(date, months) {
+      const target = new Date(date.getFullYear(), date.getMonth() + months, 1);
+      const last = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+      target.setDate(Math.min(date.getDate(), last));
+      return target;
+    }
+
+    function advance(date, repeat) {
+      if (repeat === "daily") return addDays(date, 1);
+      if (repeat === "weekdays") {
+        let next = addDays(date, 1);
+        while (next.getDay() === 0 || next.getDay() === 6) next = addDays(next, 1);
+        return next;
+      }
+      if (repeat === "weekly") return addDays(date, 7);
+      if (repeat === "biweekly") return addDays(date, 14);
+      if (repeat === "monthly") return addMonths(date, 1);
+      if (repeat === "yearly") return addMonths(date, 12);
+      const [, count, unit] = repeat.match(/^(\d+)([dwmy])$/) || [, 1, "d"];
+
+      if (unit === "w") return addDays(date, count * 7);
+      if (unit === "m") return addMonths(date, Number(count));
+      if (unit === "y") return addMonths(date, count * 12);
+      return addDays(date, Number(count));
+    }
+
+    function repeatLabel(repeat) {
+      const match = repeat?.match(/^(\d+)([dwmy])$/);
+      return match ? `every ${match[1]}${match[2]}` : repeat || "";
+    }
+
+    function parseDate(text) {
+      const value = text.toLowerCase();
+      const today = startOfToday();
+      if (["today", "tod", "now"].includes(value)) return iso(today);
+      if (["tomorrow", "tom", "tmr", "tmrw"].includes(value)) return iso(addDays(today, 1));
+      if (["nextweek", "nw"].includes(value)) return iso(addDays(today, ((8 - today.getDay()) % 7) || 7));
+      if (value === "eow") return iso(addDays(today, (5 - today.getDay() + 7) % 7));
+      if (value === "eom") return iso(new Date(today.getFullYear(), today.getMonth() + 1, 0));
+      if (value in WEEKDAYS) return iso(addDays(today, (WEEKDAYS[value] - today.getDay() + 7) % 7));
+      let match = value.match(/^\+?(\d{1,3})([dwm])$/) || value.match(/^\+(\d{1,3})()$/);
+      if (match) {
+        const count = Number(match[1]);
+        return iso(match[2] === "m" ? addMonths(today, count) : addDays(today, count * (match[2] === "w" ? 7 : 1)));
+      }
+      match = value.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+      if (match) return validDate(+match[1], +match[2], +match[3]);
+      match = value.match(/^(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2}|\d{4}))?$/);
+      if (match) {
+        const year = match[3] ? (match[3].length === 2 ? 2000 + +match[3] : +match[3]) : today.getFullYear();
+        const date = validDate(year, +match[2], +match[1]);
+        if (date && !match[3] && date < iso(today)) return validDate(year + 1, +match[2], +match[1]);
+        return date;
+      }
+      return null;
+    }
+
+    function parseRepeat(text) {
+      const value = text.toLowerCase();
+      if (value in REPEAT_WORDS) return {repeat: REPEAT_WORDS[value]};
+      if (/^[1-9]\d{0,2}[dwmy]$/.test(value)) return {repeat: value};
+      if (value in WEEKDAYS) return {repeat: "weekly", due: parseDate(value)};
+      return null;
+    }
+
+    function parseQuick(text) {
+      const result = {title: "", prio: null, due: null, start: null, repeat: null, tags: [], found: false};
+      const words = [];
+      for (const word of text.trim().split(/\s+/).filter(Boolean)) {
+        let match;
+        let repeat;
+        if ((match = word.match(/^!p?([0-3])$/i))) result.prio = Number(match[1]);
+        else if ((match = word.match(/^#([\p{L}\p{N}][\p{L}\p{N}_./-]*)$/u))) result.tags.push(match[1]);
+        else if (word.length > 1 && word[0] === "@" && parseDate(word.slice(1))) result.due = parseDate(word.slice(1));
+        else if (word.length > 1 && word[0] === "~" && parseDate(word.slice(1))) result.start = parseDate(word.slice(1));
+        else if (word.length > 1 && word[0] === "*" && (repeat = parseRepeat(word.slice(1)))) {
+          result.repeat = repeat.repeat;
+          if (repeat.due) result.due = result.due || repeat.due;
+        } else { words.push(word); continue; }
+        result.found = true;
+      }
+      result.title = words.join(" ").trim();
+      const seen = new Set();
+      result.tags = result.tags.filter(name => !seen.has(name.toLowerCase()) && seen.add(name.toLowerCase()));
+      return result;
+    }
+
+    function dueInfo(due, done) {
+      const days = daysFromToday(due);
+      const full = `${fmt(due, {weekday: "long", day: "numeric", month: "long", year: "numeric"})}${days > 0 ? ` · in ${plural(days, "day")}` : ""}`;
+      const label = shortDate(due);
+      if (done) return {label, tone: "", full};
+      if (days < -1) return {label: `${-days}d late`, tone: "late", full};
+      if (days === -1) return {label: "yesterday", tone: "late", full};
+      if (days === 0) return {label: "today", tone: "soon", full};
+      if (days === 1) return {label: "tomorrow", tone: "soon", full};
+      if (days < 7) return {label: fmt(due, {weekday: "short"}), tone: days <= 2 ? "soon" : "", full};
+      return {label, tone: "", full};
+    }
+
+    function dayTitle(text) {
+      const days = daysFromToday(text);
+      if (days === 0) return "today";
+      if (days === 1) return "tomorrow";
+      return fmt(text, {weekday: "short", day: "numeric", month: "short"});
+    }
+
+    function ago(time) {
+      const seconds = (Date.now() - time) / 1000;
+      if (seconds < 60) return "just now";
+      if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
+      if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+      return new Date(time).toLocaleDateString("en-GB", {day: "numeric", month: "short"}).toLowerCase();
+    }
+
+    // State. `board` is the last server board with unacknowledged local changes applied on top.
+
+    const S = {
+      board: null,
+      rev: 0,
+      pending: saved.get("kanban-pending", []),
+      inflight: 0,
+      writes: 0,
+      offline: false,
+      locked: false,
+      view: VIEWS.includes(saved.get("kanban-view", "")) ? saved.get("kanban-view", "") : "board",
+      filter: new Set(saved.get("kanban-filter", [])),
+      sort: SORTS.includes(saved.get("kanban-sort", "")) ? saved.get("kanban-sort", "") : "manual",
+      reveal: new Set(),
+      history: [],
+      editing: null,
+      editorOpen: new Set(),
+      addColumn: null,
+      addStar: false,
+      stale: false,
+      selected: new Set(),
+      compact: saved.get("kanban-compact", false) === true,
+    };
+    root.classList.toggle("compact", S.compact);
+    const caches = {board: new Map(), today: {cards: new Map(), groups: new Map()}, upcoming: {cards: new Map(), groups: new Map()}};
+    const columnViews = new Map();
+    let tagById = new Map();
+    let todayKey = iso(new Date());
+
+    const byOrder = (a, b) => a.order - b.order;
+    const sortedColumns = () => [...S.board.columns].sort(byOrder);
+    const cardById = id => S.board?.cards.find(card => card.id === id);
+    const columnById = id => S.board?.columns.find(column => column.id === id);
+    const tagNamed = name => S.board.tags.find(tag => tag.name.toLowerCase() === name.toLowerCase());
+    const checklistOf = card => card.checklist || [];
+
+    function doneColumnId(board = S.board) {
+      const flagged = board.columns.find(column => column.done);
+      if (flagged) return flagged.id;
+      const columns = [...board.columns].sort(byOrder);
+      return columns.length > 1 ? columns.at(-1).id : null;
+    }
+
+    const isDone = card => card.col === doneColumnId();
+    const isScheduled = card => Boolean(card.start && card.start > todayKey);
+    const firstOpenColumn = () => sortedColumns().find(column => column.id !== doneColumnId())?.id || sortedColumns()[0].id;
+
+    const passesFilter = card => !S.filter.size || card.tags.some(id => S.filter.has(id));
+
+    function compare(mode) {
+      const prio = card => card.prio ?? 9;
+      const due = card => card.due || "9999-99-99";
+      if (mode === "priority") return (a, b) => prio(a) - prio(b) || due(a).localeCompare(due(b)) || a.order - b.order;
+      if (mode === "due") return (a, b) => due(a).localeCompare(due(b)) || prio(a) - prio(b) || a.order - b.order;
+      return byOrder;
+    }
+
+    function topOrder(columnId, except) {
+      const orders = S.board.cards.filter(card => card.col === columnId && card.id !== except).map(card => card.order);
+      return orders.length ? Math.min(...orders) - 1 : 1;
+    }
+
+    function nextColor() {
+      const used = new Set(S.board.tags.map(tag => tag.color));
+      return ASSIGN.find(color => !used.has(color)) || ASSIGN[S.board.tags.length % ASSIGN.length];
+    }
+
+    function ensureTag(name, color) {
+      const existing = tagNamed(name);
+      if (existing) return {tag: existing, ops: []};
+      const tag = {id: uid(), name: name.trim().slice(0, 40), color: color || nextColor()};
+      return {tag, ops: [put("tag", tag)]};
+    }
+
+    function todayCards() {
+      const doneId = doneColumnId();
+      return S.board.cards.filter(card => card.col !== doneId && passesFilter(card)
+        && ((card.due && card.due <= todayKey) || (card.star && !isScheduled(card))));
+    }
+
+    // Changes apply locally at once, queue in localStorage, and drain to the server in order.
+
+    function applyOp(board, op) {
+      const key = COLLECTIONS[op.kind];
+      if (!key) return;
+      if (op.op === "put") {
+        const item = {...op.item};
+        if (op.kind === "card") {
+          if (!board.columns.some(column => column.id === item.col)) item.col = [...board.columns].sort(byOrder)[0]?.id;
+          const tags = new Set(board.tags.map(tag => tag.id));
+          item.tags = (item.tags || []).filter(id => tags.has(id));
+        }
+        const index = board[key].findIndex(existing => existing.id === item.id);
+        if (index < 0) board[key].push(item);
+        else board[key][index] = item;
+      } else if (op.op === "del") {
+        if (op.kind === "column") {
+          if (board.columns.length === 1) return;
+          board.cards = board.cards.filter(card => card.col !== op.id);
+        }
+        if (op.kind === "tag") {
+          board.cards = board.cards.map(card => card.tags.includes(op.id) ? {...card, tags: card.tags.filter(id => id !== op.id)} : card);
+        }
+        board[key] = board[key].filter(existing => existing.id !== op.id);
+      }
+    }
+
+    function invert(op) {
+      const key = COLLECTIONS[op.kind];
+      const id = op.op === "put" ? op.item.id : op.id;
+      const previous = S.board[key].find(item => item.id === id);
+      if (op.op === "put") return [previous ? put(op.kind, structuredClone(previous)) : del(op.kind, id)];
+      if (!previous) return [];
+      const ops = [put(op.kind, structuredClone(previous))];
+
+      if (op.kind === "column") ops.push(...S.board.cards.filter(card => card.col === id).map(card => put("card", structuredClone(card))));
+      if (op.kind === "tag") ops.push(...S.board.cards.filter(card => card.tags.includes(id)).map(card => put("card", structuredClone(card))));
+      return ops;
+    }
+
+    let flushTimer = 0;
+    let retryTimer = 0;
+    let retryDelay = 0;
+    let persistTimer = 0;
+
+    function commit(ops, label) {
+      if (!S.board || !ops.length) return;
+      const undo = [];
+      for (const op of ops) {
+        if (label) undo.unshift(...invert(op));
+        applyOp(S.board, op);
+        const last = S.pending.length - 1;
+        const tail = S.pending[last];
+        const same = last >= S.inflight && tail?.op === "put" && op.op === "put" && tail.kind === op.kind && tail.item.id === op.item.id;
+        if (same) S.pending[last] = op;
+        else S.pending.push(op);
+      }
+      if (label) {
+        S.history.push({label, ops: undo});
+        if (S.history.length > 100) S.history.shift();
+      }
+      saved.set("kanban-pending", S.pending);
+      persist();
+      render();
+      clearTimeout(flushTimer);
+      flushTimer = setTimeout(flush, 250);
+    }
+
+    function undo() {
+      const entry = S.history.pop();
+      if (!entry) { toast("Nothing to undo"); return; }
+      commit(entry.ops);
+      toast(`Undid ${entry.label}`);
+    }
+
+    function persist(now) {
+      clearTimeout(persistTimer);
+      const write = () => S.board && saved.set("kanban-cache", {rev: S.rev, board: S.board});
+      if (now) write();
+      else persistTimer = setTimeout(write, 400);
+    }
+
+    async function request(path, body) {
+      const response = await fetch(API + path, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(body),
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const error = new Error(data.error || `Request failed (${response.status}).`);
+        error.status = response.status;
+        throw error;
+      }
+      return data;
+    }
+
+    async function flush() {
+      clearTimeout(flushTimer);
+      clearTimeout(retryTimer);
+      if (S.inflight || !S.pending.length || !S.board || S.locked) return;
+      const batch = S.pending.slice(0, 200);
+      S.inflight = batch.length;
+      setSync("saving");
+      let result;
+      try {
+        result = await request("/ops", {base: S.rev, ops: batch});
+      } catch (error) {
+        S.inflight = 0;
+        if (error.status === 401) { showLock(); return; }
+        retryDelay = Math.min(retryDelay ? retryDelay * 2 : 2000, 30000);
+        setSync("offline");
+        retryTimer = setTimeout(flush, retryDelay);
+        return;
+      }
+      S.pending.splice(0, batch.length);
+      S.inflight = 0;
+      S.writes += 1;
+      retryDelay = 0;
+      saved.set("kanban-pending", S.pending);
+      if (result.rejected?.length) toast(`Not saved: ${result.rejected[0]}`);
+      if (result.stale || result.rejected?.length) {
+        await pull(true).catch(() => {});
+      } else {
+        S.rev = result.rev;
+        persist();
+      }
+      if (S.pending.length) flush();
+      else setSync("saved");
+    }
+
+    function flushOnExit() {
+      if (S.locked) return;
+      persist(true);
+      if (!S.pending.length || S.inflight) return;
+      fetch(`${API}/ops`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({base: S.rev, ops: S.pending.slice(0, 200)}),
+        credentials: "same-origin",
+        keepalive: true,
+      }).catch(() => {});
+    }
+
+    async function pull(full) {
+      const writes = S.writes;
+      const response = await fetch(`${API}/board${full || !S.board ? "" : `?rev=${S.rev}`}`, {cache: "no-store", credentials: "same-origin"});
+      if (response.status === 401) { showLock(); return; }
+      if (!response.ok && response.status !== 204) throw new Error(`Request failed (${response.status}).`);
+      if (S.offline && !S.pending.length) setSync("saved");
+      if (response.status === 204) return;
+      const server = await response.json();
+      // A save that finished while this request was in flight makes its answer older than what we have.
+      if (S.writes === writes) adopt(server);
+    }
+
+    function adopt(server) {
+      S.rev = server.rev;
+      const board = structuredClone(server);
+      for (const op of S.pending) applyOp(board, op);
+      S.board = board;
+      showApp();
+      render();
+      // Saved at once, so the app can open offline even if it was closed right after loading.
+      persist(true);
+    }
+
+    let syncTimer = 0;
+    function setSync(state) {
+      const node = $("#sync");
+      clearTimeout(syncTimer);
+      S.offline = state === "offline";
+      node.textContent = state === "saving" ? "saving…" : state === "offline" ? "offline" : "saved";
+      node.title = state === "offline" ? "Changes are kept on this device and sent when the server is reachable." : "";
+      node.classList.toggle("is-off", S.offline);
+      node.classList.remove("is-quiet");
+      if (state === "saved") syncTimer = setTimeout(() => node.classList.add("is-quiet"), 1200);
+    }
+
+    // Card actions.
+
+    function completionOps(card) {
+      const doneId = doneColumnId();
+      const now = Date.now();
+      const ops = [put("card", {...card, col: doneId, from: card.col, order: 0, doneAt: now, star: false, repeat: null, updated: now})];
+      let next = null;
+      if (card.repeat) {
+        const today = startOfToday();
+        let due = advance(card.due ? fromIso(card.due) : today, card.repeat);
+        while (due <= today) due = advance(due, card.repeat);
+        next = iso(due);
+        const lead = card.due && card.start ? Math.round((fromIso(card.due) - fromIso(card.start)) / 864e5) : null;
+        ops.push(put("card", {
+          ...card, id: uid(), due: next, start: lead != null ? iso(addDays(due, -lead)) : null,
+          checklist: checklistOf(card).map(item => ({...item, id: uid(), done: false})),
+          star: false, doneAt: null, from: null, order: topOrder(card.col), created: now, updated: now,
+        }));
+      }
+      return {ops, next};
+    }
+
+    function completeCard(card) {
+      if (!doneColumnId() || isDone(card)) return;
+      const {ops, next} = completionOps(card);
+      commit(ops, "complete");
+      toast(next ? `Done · next one ${dueInfo(next).label}` : `Done · ${short(card.title)}`, true);
+    }
+
+    function reopenOp(card) {
+      const target = card.from && columnById(card.from) && card.from !== doneColumnId() ? card.from : firstOpenColumn();
+      return put("card", {...card, col: target, order: topOrder(target), doneAt: null, from: null, updated: Date.now()});
+    }
+
+    function reopenCard(card) {
+      commit([reopenOp(card)], "reopen");
+    }
+
+    function moveTo(card, columnId) {
+      if (!card || columnId === card.col) return;
+      if (columnId === doneColumnId()) { completeCard(card); return; }
+      const leaving = isDone(card);
+      commit([put("card", {...card, col: columnId, order: topOrder(columnId, card.id), updated: Date.now(),
+        ...(leaving ? {doneAt: null, from: null} : {})})], "move");
+    }
+
+    const completing = new Map();
+    function toggleComplete(id) {
+      const card = cardById(id);
+      if (!card) return;
+      if (isDone(card)) { reopenCard(card); return; }
+      const nodes = $$(`.card[data-id="${CSS.escape(id)}"]`);
+      if (completing.has(id)) {
+        clearTimeout(completing.get(id));
+        completing.delete(id);
+        nodes.forEach(node => node.classList.remove("is-completing"));
+        return;
+      }
+      nodes.forEach(node => node.classList.add("is-completing"));
+      if (touchDevice.matches) navigator.vibrate?.(10);
+      completing.set(id, setTimeout(() => {
+        completing.delete(id);
+        const fresh = cardById(id);
+        if (fresh && !isDone(fresh)) completeCard(fresh);
+      }, 450));
+    }
+
+    function editCardById(id, patch, label) {
+      const card = cardById(id);
+      if (card) commit([put("card", {...card, ...patch, updated: Date.now()})], label);
+    }
+
+    function removeCards(cards, message) {
+      if (!cards.length) return;
+      commit(cards.map(card => del("card", card.id)), cards.length > 1 ? "clear" : "delete");
+      toast(message, true);
+    }
+
+    // Actions that work on one card or on the whole selection.
+
+    const latest = cards => cards.map(card => cardById(card.id)).filter(Boolean);
+
+    function bulkEdit(cards, patch, label) {
+      const now = Date.now();
+      commit(latest(cards).map(card => put("card", {...card, ...patch, updated: now})), label);
+    }
+
+    function bulkComplete(cards) {
+      cards = latest(cards);
+      if (!cards.length || !doneColumnId()) return;
+      if (cards.every(isDone)) {
+        commit(cards.map(reopenOp), "reopen");
+        toast(cards.length > 1 ? `Reopened ${cards.length} cards` : "Reopened", true);
+      } else if (cards.length === 1) {
+        completeCard(cards[0]);
+      } else {
+        const open = cards.filter(card => !isDone(card));
+        commit(open.flatMap(card => completionOps(card).ops), "complete");
+        toast(`Completed ${plural(open.length, "card")}`, true);
+      }
+      clearSelection();
+    }
+
+    function bulkMove(cards, columnId) {
+      cards = latest(cards);
+      if (columnId === doneColumnId()) { bulkComplete(cards.filter(card => !isDone(card))); return; }
+      const moving = cards.filter(card => card.col !== columnId);
+      if (!moving.length) return;
+      const base = topOrder(columnId);
+      const now = Date.now();
+      commit(moving.map((card, index) => put("card", {...card, col: columnId, order: base - (moving.length - index) + 1, updated: now,
+        ...(isDone(card) ? {doneAt: null, from: null} : {})})), "move");
+      if (cards.length > 1) toast(`Moved ${plural(moving.length, "card")} to ${columnById(columnId)?.name}`, true);
+    }
+
+    function bulkTag(cards, tagId) {
+      cards = latest(cards);
+      const all = cards.every(card => card.tags.includes(tagId));
+      const now = Date.now();
+      commit(cards.filter(card => all || !card.tags.includes(tagId))
+        .map(card => put("card", {...card, tags: all ? card.tags.filter(id => id !== tagId) : [...card.tags, tagId], updated: now})), "tags");
+    }
+
+    function duplicateCard(card) {
+      const next = S.board.cards.filter(other => other.col === card.col && other.order > card.order).sort(byOrder)[0];
+      const now = Date.now();
+      const copy = {...structuredClone(card), id: uid(), order: next ? (card.order + next.order) / 2 : card.order + 1,
+        checklist: checklistOf(card).map(item => ({...item, id: uid()})), created: now, updated: now, doneAt: isDone(card) ? now : null};
+      commit([put("card", copy)], "duplicate");
+      toast("Duplicated", true);
+    }
+
+    const cardTargets = id => S.selected.has(id) ? [...S.selected].map(cardById).filter(Boolean) : [cardById(id)].filter(Boolean);
+
+    function cardMenu(id, anchor) {
+      const cards = cardTargets(id);
+      if (!cards.length) return;
+      const single = cards.length === 1 ? cards[0] : null;
+      const today = startOfToday();
+      const day = days => iso(addDays(today, days));
+      const allDone = cards.every(isDone);
+      const allStarred = cards.every(card => card.star);
+      const dateChoices = (field, options) => options.map(([label, value]) => ({
+        label, on: Boolean(single && value && single[field] === value), run: () => bulkEdit(cards, {[field]: value}, field === "due" ? "due date" : "snooze"),
+      }));
+      openMenu(anchor, [
+        single ? {label: "open", hint: "↵", run: () => openEditor(single.id)} : {label: `${cards.length} cards`, disabled: true},
+        ...(doneColumnId() ? [{label: allDone ? "reopen" : "complete", hint: "x", run: () => bulkComplete(cards)}] : []),
+        ...(allDone ? [] : [{label: allStarred ? "unstar" : "star for today", hint: "s", run: () => bulkEdit(cards, {star: !allStarred}, "star")}]),
+        "rule",
+        {label: "priority", choices: PRIORITIES.map(prio => ({label: prio == null ? "–" : `P${prio}`, on: Boolean(single) && single.prio === prio,
+          run: () => bulkEdit(cards, {prio}, "priority")}))},
+        {label: "due", choices: dateChoices("due", [["today", day(0)], ["tom", day(1)], ["+1w", day(7)], ["–", null]])},
+        {label: "snooze", choices: dateChoices("start", [["tom", day(1)], ["+1w", day(7)], ["+1m", iso(addMonths(today, 1))], ["–", null]])},
+        {label: "move", choices: sortedColumns().map(column => ({label: column.name, on: Boolean(single) && single.col === column.id, run: () => bulkMove(cards, column.id)}))},
+        ...(S.board.tags.length ? [{label: "tag", choices: S.board.tags.map(tag => ({label: tag.name, color: tag.color,
+          on: cards.every(card => card.tags.includes(tag.id)), run: () => bulkTag(cards, tag.id)}))}] : []),
+        "rule",
+        ...(single ? [{label: "duplicate", run: () => duplicateCard(single)}] : []),
+        {label: single ? "delete" : `delete ${cards.length} cards`, hint: "⌫", danger: true, run: () => {
+          removeCards(cards, single ? `Deleted “${short(single.title)}”` : `Deleted ${cards.length} cards`);
+          clearSelection();
+        }},
+      ]);
+    }
+
+    // Selection: ⌘/ctrl-click toggles, shift-click selects a range, shift + arrows extends.
+
+    let selectionAnchor = null;
+
+    function paintSelection() {
+      for (const id of [...S.selected]) if (!cardById(id)) S.selected.delete(id);
+      for (const cache of [caches.board, caches.today.cards, caches.upcoming.cards]) {
+        for (const [id, {node}] of cache) node.classList.toggle("is-selected", S.selected.has(id));
+      }
+      $("#selbar").hidden = !S.selected.size;
+      $("#sel-count").textContent = `${S.selected.size} selected`;
+      $("#sel-complete").textContent = [...S.selected].map(cardById).every(card => card && isDone(card)) ? "reopen" : "complete";
+      root.classList.toggle("has-selection", S.selected.size > 0);
+    }
+
+    function clearSelection() {
+      if (!S.selected.size) return;
+      S.selected.clear();
+      selectionAnchor = null;
+      if (menu?.anchor === $("#sel-more")) closeMenu();
+      paintSelection();
+    }
+
+    function selectCard(node, range) {
+      const id = node.dataset.id;
+      if (range && selectionAnchor?.isConnected && selectionAnchor.parentNode === node.parentNode) {
+        const nodes = [...node.parentNode.children].filter(child => child.dataset.id && !child.classList.contains("is-hidden"));
+        const [from, to] = [nodes.indexOf(selectionAnchor), nodes.indexOf(node)].sort((a, b) => a - b);
+        for (const child of nodes.slice(from, to + 1)) S.selected.add(child.dataset.id);
+      } else {
+        if (S.selected.has(id)) S.selected.delete(id);
+        else S.selected.add(id);
+        selectionAnchor = node;
+      }
+      paintSelection();
+    }
+
+    function createCard(columnId, text, extra = {}) {
+      const parsed = parseQuick(text);
+      if (!parsed.title) return false;
+      const ops = [];
+      const tags = parsed.tags.map(name => {
+        const {tag, ops: tagOps} = ensureTag(name);
+        ops.push(...tagOps);
+        // Apply new tags at once so a second new tag in the same line gets the next colour.
+        if (tagOps.length) applyOp(S.board, tagOps[0]);
+        return tag.id;
+      });
+      const now = Date.now();
+      const done = columnId === doneColumnId();
+      ops.push(put("card", {
+        id: uid(), col: columnId, order: topOrder(columnId), title: parsed.title, notes: "", tags,
+        due: parsed.due, start: parsed.start, repeat: parsed.repeat, prio: parsed.prio, star: Boolean(extra.star) && !done,
+        checklist: [], from: null, doneAt: done ? now : null, created: now, updated: now,
+      }));
+      commit(ops, "add");
+      return true;
+    }
+
+    function parsePreview(container, text) {
+      const parsed = parseQuick(text);
+      const parts = [];
+      if (parsed.prio != null) parts.push(el("span", `prio p${parsed.prio}`, `P${parsed.prio}`));
+      if (parsed.due) { const info = dueInfo(parsed.due); parts.push(el("span", `due ${info.tone}`, `due ${info.label}`)); }
+      if (parsed.start) parts.push(el("span", "sched", `snoozed until ${shortDate(parsed.start)}`));
+      if (parsed.repeat) parts.push(el("span", "repeat", `↻ ${repeatLabel(parsed.repeat)}`));
+      for (const name of parsed.tags) {
+        const existing = tagNamed(name);
+        const chip = el("span", "tag", existing ? existing.name : `${name} (new)`);
+        chip.style.setProperty("--c", existing ? existing.color : nextColor());
+        parts.push(chip);
+      }
+      const field = sigilFields.get(container);
+      // Typing shows what was understood; a phone, or an empty field, also offers the sigils as buttons.
+      if (field && (!parts.length || touchDevice.matches)) {
+        const used = {"!": parsed.prio != null, "@": parsed.due, "~": parsed.start, "*": parsed.repeat};
+        for (const [sigil, word] of [["#", "tag"], ["!", "priority"], ["@", "due"], ["~", "snooze"], ["*", "repeat"]]) {
+          if (used[sigil]) continue;
+          const add = button("sigil", `${sigil}${word}`, () => field.insert(sigil));
+          add.addEventListener("mousedown", event => event.preventDefault());
+          add.tabIndex = -1;
+          parts.push(add);
+        }
+      }
+      if (!parts.length) parts.push(document.createTextNode("#tag  !0–3  @due  ~snooze  *repeat"));
+      container.replaceChildren(...parts);
+    }
+
+    // Suggestions. Typing #, !, @, ~ or * in a card field lists what fits; ↑ ↓ choose, ↵ or tab inserts, esc dismisses.
+
+    const PRIO_HINTS = ["urgent", "soon", "normal", "someday"];
+    const TAG_WORD = /^[\p{L}\p{N}][\p{L}\p{N}_./-]*$/u;
+    const DAY_NAMES = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+    function dateWords() {
+      const today = startOfToday().getDay();
+      const days = [2, 3, 4, 5, 6].map(offset => DAY_NAMES[(today + offset) % 7]);
+      return ["today", "tomorrow", ...days, "nextweek", "eom", "+2w", "+1m"];
+    }
+
+    function suggestionsFor(text, anyName = false) {
+      const sigil = text[0];
+      const query = text.slice(1).toLowerCase();
+      if (sigil === "#") {
+        const uses = new Map();
+        for (const card of S.board.cards) if (!isDone(card)) for (const id of card.tags) uses.set(id, (uses.get(id) || 0) + 1);
+        const starts = tag => tag.name.toLowerCase().startsWith(query);
+        return S.board.tags.filter(tag => (anyName || TAG_WORD.test(tag.name)) && tag.name.toLowerCase().includes(query))
+          .sort((a, b) => starts(b) - starts(a) || (uses.get(b.id) || 0) - (uses.get(a.id) || 0) || a.name.localeCompare(b.name))
+          .map(tag => ({id: tag.id, name: tag.name, label: tag.name, insert: `#${tag.name}`, color: tag.color, hint: uses.get(tag.id) ? String(uses.get(tag.id)) : ""}));
+      }
+      if (sigil === "!") {
+        const match = query.match(/^p?([0-3]?)$/);
+        if (!match) return [];
+        return [0, 1, 2, 3].filter(prio => String(prio).startsWith(match[1]))
+          .map(prio => ({label: `P${prio}`, insert: `!${prio}`, className: `p${prio}`, hint: PRIO_HINTS[prio]}));
+      }
+      if (sigil === "@" || sigil === "~") {
+        const when = date => fmt(date, {weekday: "short", day: "numeric", month: "short"});
+        const items = dateWords().filter(word => word.startsWith(query))
+          .map(word => ({label: word, insert: sigil + word, hint: when(parseDate(word))}));
+        if (!items.length && parseDate(query)) items.push({label: query, insert: sigil + query, hint: when(parseDate(query))});
+        return items;
+      }
+      if (sigil === "*") {
+        const words = ["daily", "weekdays", "weekly", "biweekly", "monthly", "yearly", ...DAY_NAMES.slice(1), "sunday"];
+        const items = words.filter(word => word.startsWith(query))
+          .map(word => ({label: word, insert: `*${word}`, hint: DAY_NAMES.includes(word) ? `every ${word.slice(0, 3)}` : ""}));
+        if (!items.length && parseRepeat(query)) items.push({label: query, insert: `*${query}`, hint: repeatLabel(parseRepeat(query).repeat)});
+        return items;
+      }
+      return [];
+    }
+
+    // Where a character of a field sits on screen, measured on an invisible copy laid out the same way.
+    function caretRect(input, offset) {
+      const style = getComputedStyle(input);
+      const mirror = el("div");
+      for (const name of ["boxSizing", "width", "padding", "border", "font", "letterSpacing", "lineHeight", "textIndent", "wordSpacing"]) mirror.style[name] = style[name];
+      Object.assign(mirror.style, {position: "fixed", top: "0", left: "0", visibility: "hidden",
+        whiteSpace: input.tagName === "TEXTAREA" ? "pre-wrap" : "pre", overflowWrap: "break-word"});
+      const mark = el("span", "", "\u200b");
+      mirror.append(input.value.slice(0, offset), mark);
+      document.body.append(mirror);
+      const rect = input.getBoundingClientRect();
+      const left = rect.left + mark.offsetLeft - input.scrollLeft;
+      const top = rect.top + mark.offsetTop - input.scrollTop;
+      const lineHeight = mark.offsetHeight;
+      mirror.remove();
+      return {left: Math.min(left, rect.right), top: Math.max(rect.top, top), bottom: Math.min(rect.bottom, top + lineHeight)};
+    }
+
+    // Fields that can take a sigil from a tap: the parse line under each one offers # ! @ ~ * as buttons.
+    const sigilFields = new Map();
+
+    function attachSuggest(input, tagField = null) {
+      let box = null;
+      let ghost = null;
+      let items = [];
+      let index = 0;
+      let token = null;
+      let dismissed = null;
+
+      const close = () => { box?.remove(); ghost?.remove(); box = ghost = null; items = []; };
+
+      function tokenAtCaret() {
+        // The editor's tag field holds one tag name, spaces and all.
+        if (tagField) return {start: 0, end: input.value.length, text: `#${input.value.trim().replace(/^#/, "")}`};
+        const end = input.selectionStart;
+        const value = input.value;
+        if (end !== input.selectionEnd || (end < value.length && !/\s/.test(value[end]))) return null;
+        const start = value.slice(0, end).search(/\S*$/);
+        return {start, end, text: value.slice(start, end)};
+      }
+
+      function update() {
+        token = S.board && document.activeElement === input ? tokenAtCaret() : null;
+        const key = token && `${token.start}:${token.text}`;
+        if (key !== dismissed) dismissed = null;
+        items = token && !dismissed && "#!@~*".includes(token.text[0]) ? suggestionsFor(token.text, Boolean(tagField)) : [];
+        if (tagField) {
+          const exclude = tagField.exclude();
+          const query = token.text.slice(1);
+          items = items.filter(item => !exclude.has(item.id));
+          if (query && !tagNamed(query)) items.push({label: `+ new “${query}”`, name: query, hint: "↵"});
+        } else if (items.some(item => item.insert.toLowerCase() === token.text.toLowerCase())) items = [];
+        // A token that is already complete needs no list, so ↵ goes back to adding the card.
+        items = items.slice(0, 12);
+        if (!items.length) { close(); return; }
+        index = 0;
+        if (!box) {
+          box = el("ul", "suggest");
+          box.setAttribute("role", "listbox");
+          // A popover sits in the top layer, so dialogs neither clip it nor shift it while they animate.
+          box.popover = "manual";
+          (input.closest("dialog") || document.body).append(box);
+          box.showPopover();
+        }
+        box.replaceChildren(...items.map((item, position) => {
+          const row = el("li");
+          row.setAttribute("role", "option");
+          if (item.color) {
+            const dot = el("span", "s-dot");
+            dot.style.setProperty("--c", item.color);
+            row.append(dot);
+          }
+          row.append(el("span", `s-label ${item.className || ""}`, item.label), el("span", "s-hint", item.hint));
+          row.addEventListener("pointermove", event => { if (event.pointerType === "mouse" && index !== position) { index = position; mark(); } });
+          row.addEventListener("mousedown", event => event.preventDefault());
+          row.addEventListener("click", () => { pick(item); input.focus({preventScroll: true}); });
+          return row;
+        }));
+        const at = caretRect(input, token.start);
+        const height = box.offsetHeight;
+        // With an on-screen keyboard up, only the visual viewport is visible.
+        const bottom = visualViewport ? visualViewport.offsetTop + visualViewport.height : innerHeight;
+        const below = at.bottom + 4;
+        box.style.top = `${below + height > bottom - 8 ? Math.max(8, at.top - height - 4) : below}px`;
+        box.style.left = `${Math.max(8, Math.min(at.left - 8, innerWidth - box.offsetWidth - 8))}px`;
+        mark();
+      }
+
+      function mark() {
+        [...box.children].forEach((row, position) => row.setAttribute("aria-selected", String(position === index)));
+        box.children[index]?.scrollIntoView({block: "nearest"});
+        // The rest of the chosen option shows faintly after the caret; tab takes it.
+        const item = items[index];
+        const rest = !tagField && item.insert.toLowerCase().startsWith(token.text.toLowerCase()) && !input.value.slice(token.end).trim()
+          ? item.insert.slice(token.text.length) : "";
+        if (!rest) { ghost?.remove(); ghost = null; return; }
+        if (!ghost) {
+          ghost = el("span", "suggest-ghost");
+          ghost.popover = "manual";
+          const style = getComputedStyle(input);
+          for (const name of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing"]) ghost.style[name] = style[name];
+          box.after(ghost);
+          ghost.showPopover();
+        }
+        ghost.textContent = rest;
+        const at = caretRect(input, token.end);
+        ghost.style.top = `${at.top}px`;
+        ghost.style.left = `${at.left}px`;
+      }
+
+      function pick(item) {
+        if (tagField) {
+          tagField.pick(item.name);
+          input.value = "";
+          update();
+          return;
+        }
+        const after = input.value.slice(token.end);
+        input.value = input.value.slice(0, token.start) + item.insert + (after.startsWith(" ") ? "" : " ") + after;
+        const caret = token.start + item.insert.length + 1;
+        input.setSelectionRange(caret, caret);
+        input.dispatchEvent(new Event("input", {bubbles: true}));
+      }
+
+      // Capture runs before the field's own ↵ and esc handlers.
+      input.addEventListener("keydown", event => {
+        if (!box || event.isComposing) return;
+        if (event.key === "ArrowDown" || event.key === "ArrowUp" || (event.ctrlKey && (event.key === "n" || event.key === "p"))) {
+          index = (index + (event.key === "ArrowDown" || event.key === "n" ? 1 : -1) + items.length) % items.length;
+          mark();
+        } else if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey) pick(items[index]);
+        else if (event.key === "Escape") { dismissed = `${token.start}:${token.text}`; close(); }
+        else return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }, true);
+      input.addEventListener("input", update);
+      input.addEventListener("focus", update);
+      input.addEventListener("click", update);
+      input.addEventListener("keyup", event => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) update(); });
+      // A tap on the list may blur the field before its click lands, so closing waits a moment.
+      input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) close(); }, 180));
+      input.addEventListener("scroll", () => box && update());
+
+      return {
+        insert(sigil) {
+          input.focus({preventScroll: true});
+          const start = input.selectionStart ?? input.value.length;
+          const before = input.value.slice(0, start);
+          input.setRangeText((before && !/\s$/.test(before) ? " " : "") + sigil, start, input.selectionEnd ?? start, "end");
+          input.dispatchEvent(new Event("input", {bubbles: true}));
+        },
+      };
+    }
+
+    // Rendering. Card and column nodes are kept by id and rebuilt only when what they show changes.
+
+    function syncChildren(parent, nodes) {
+      nodes.forEach((node, index) => {
+        if (parent.children[index] !== node) parent.insertBefore(node, parent.children[index] || null);
+      });
+      while (parent.children.length > nodes.length) parent.lastElementChild.remove();
+    }
+
+    function keepFocus(container, update) {
+      const key = container.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
+      update();
+      if (key !== undefined) container.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
+    }
+
+    function render() {
+      if (!S.board) return;
+      if (drag?.active) { S.stale = true; return; }
+      S.stale = false;
+      todayKey = iso(new Date());
+      tagById = new Map(S.board.tags.map(tag => [tag.id, tag]));
+      let filterChanged = false;
+      for (const id of S.filter) if (!tagById.has(id)) { S.filter.delete(id); filterChanged = true; }
+      if (filterChanged) saved.set("kanban-filter", [...S.filter]);
+
+      renderChrome();
+      if (S.view === "board") renderBoard();
+      else if (S.view === "today") renderToday();
+      else renderUpcoming();
+      if (editor.open) fillEditor(false);
+      if (adder.open) renderAdder();
+      if (tagsDialog.open) renderTagManager(false);
+      if (palette.open) renderPalette();
+      paintSelection();
+    }
+
+    function renderChrome() {
+      for (const node of $$("[data-view]")) node.setAttribute("aria-current", node.dataset.view === S.view ? "page" : "false");
+      for (const view of VIEWS) $(`#view-${view}`).hidden = view !== S.view;
+      const due = todayCards();
+      const late = due.some(card => card.due && card.due < todayKey);
+      for (const badge of $$(".today-badge")) {
+        badge.textContent = due.length ? String(due.length) : "";
+        badge.classList.toggle("is-late", late);
+      }
+
+      const chips = $("#chips");
+      keepFocus(chips, () => {
+        const nodes = S.board.tags.map(tag => {
+          const chip = button("chip", tag.name, () => toggleFilter(tag.id));
+          chip.dataset.key = tag.id;
+          chip.style.setProperty("--c", tag.color);
+          chip.setAttribute("aria-pressed", String(S.filter.has(tag.id)));
+          return chip;
+        });
+        if (S.filter.size) {
+          const clear = button("chip plain", "clear", clearFilters);
+          clear.dataset.key = "clear";
+          nodes.push(clear);
+        }
+        chips.replaceChildren(...nodes);
+      });
+      const sort = $("#sort-button");
+      sort.hidden = S.view !== "board";
+      sort.textContent = `↕ ${S.sort}`;
+      $("#toolbar").hidden = !S.board.tags.length && S.view !== "board";
+    }
+
+    function toggleFilter(id) {
+      if (S.filter.has(id)) S.filter.delete(id);
+      else S.filter.add(id);
+      saved.set("kanban-filter", [...S.filter]);
+      render();
+    }
+
+    function clearFilters() {
+      S.filter.clear();
+      saved.set("kanban-filter", []);
+      render();
+    }
+
+    function setView(view) {
+      if (!VIEWS.includes(view)) return;
+      S.view = view;
+      saved.set("kanban-view", view);
+      closeMenu();
+      render();
+      $(`#view-${view}`).scrollTop = 0;
+    }
+
+    function setSort(sort) {
+      S.sort = sort;
+      saved.set("kanban-sort", sort);
+      render();
+    }
+
+    function cardNode(card, options, cache) {
+      const tags = card.tags.map(id => tagById.get(id)).filter(Boolean);
+      const done = Boolean(options.done);
+      const scheduled = !done && isScheduled(card);
+      const items = checklistOf(card);
+      const ticked = items.filter(item => item.done).length;
+      const notes = Boolean(card.notes?.trim());
+      const signature = JSON.stringify([card.title, card.prio, card.due, card.start, card.repeat, card.star, ticked, items.length, notes,
+        tags.map(tag => tag.name + tag.color), done, scheduled, options.where || "", todayKey]);
+      const cached = cache.get(card.id);
+      if (cached?.signature === signature) return cached.node;
+      const node = cached?.node || el("li", "card");
+      node.dataset.id = card.id;
+      node.tabIndex = 0;
+      node.setAttribute("role", "button");
+      node.classList.toggle("is-done", done);
+      node.classList.toggle("is-scheduled", scheduled);
+      node.classList.toggle("is-completing", completing.has(card.id));
+
+      const check = button("check");
+      check.innerHTML = CHECK;
+      check.dataset.action = "check";
+      if (card.prio != null && !done) check.dataset.prio = card.prio;
+      check.setAttribute("aria-label", done ? "Reopen" : "Complete");
+      const body = el("div", "card-body");
+      body.append(el("p", "card-title", card.title || "untitled"));
+      const meta = el("div", "card-meta");
+      if (card.star && !done) meta.append(el("span", "star", "★"));
+      if (card.prio != null) meta.append(el("span", `prio p${card.prio}`, `P${card.prio}`));
+      if (card.due) {
+        const info = dueInfo(card.due, done);
+        const due = el("span", `due ${info.tone}`, info.label);
+        due.title = info.full;
+        meta.append(due);
+      }
+      if (scheduled) meta.append(el("span", "sched", `from ${shortDate(card.start)}`));
+      if (card.repeat) {
+        const repeat = el("span", "repeat", "↻");
+        repeat.title = `Repeats ${repeatLabel(card.repeat)}`;
+        meta.append(repeat);
+      }
+      if (items.length) meta.append(el("span", `progress${ticked === items.length ? " is-complete" : ""}`, `✓ ${ticked}/${items.length}`));
+      for (const tag of tags) {
+        const chip = el("span", "tag", tag.name);
+        chip.style.setProperty("--c", tag.color);
+        meta.append(chip);
+      }
+      if (notes) {
+        const mark = el("span", "notes-mark", "≡");
+        mark.title = "Has notes";
+        meta.append(mark);
+      }
+      if (options.where) meta.append(el("span", "where", options.where));
+      if (meta.childElementCount) body.append(meta);
+      node.replaceChildren(check, body);
+      cache.set(card.id, {node, signature});
+      return node;
+    }
+
+    function renderBoard() {
+      const columns = sortedColumns();
+      const doneId = doneColumnId();
+      const recent = Date.now() - 7 * 864e5;
+      const live = new Set();
+      const nodes = columns.map(column => {
+        const v = columnView(column);
+        const isDoneColumn = column.id === doneId;
+        let cards = S.board.cards.filter(card => card.col === column.id);
+        let foot = "";
+        let active = cards.length;
+        if (isDoneColumn) {
+          cards.sort((a, b) => (b.doneAt || b.updated || 0) - (a.doneAt || a.updated || 0));
+          const older = cards.filter((card, index) => index >= 8 && (card.doneAt || card.updated || 0) < recent);
+          if (older.length) {
+            const open = S.reveal.has(column.id);
+            foot = open ? "hide older" : plural(older.length, "older card");
+            if (!open) cards = cards.filter(card => !older.includes(card));
+          }
+        } else {
+          cards.sort(compare(S.sort));
+          const later = cards.filter(isScheduled);
+          active = cards.length - later.length;
+          if (later.length) {
+            const open = S.reveal.has(column.id);
+            foot = open ? "hide snoozed" : `${later.length} snoozed`;
+            if (!open) cards = cards.filter(card => !isScheduled(card));
+          }
+        }
+        let shown = 0;
+        syncChildren(v.list, cards.map(card => {
+          live.add(card.id);
+          const node = cardNode(card, {done: isDoneColumn}, caches.board);
+          const visible = passesFilter(card);
+          node.classList.toggle("is-hidden", !visible);
+          shown += visible && !isScheduled(card);
+          return node;
+        }));
+        const limit = !isDoneColumn && column.limit;
+        v.count.textContent = S.filter.size ? `${shown}/${active}` : limit ? `${active}/${limit}` : String(active);
+        v.count.classList.toggle("is-full", Boolean(limit) && active === limit);
+        v.count.classList.toggle("is-over", Boolean(limit) && active > limit);
+        v.count.title = limit ? `Limit ${limit}` : "";
+        v.doneMark.hidden = !isDoneColumn;
+        v.foot.hidden = !foot;
+        v.foot.textContent = foot;
+        return v.node;
+      });
+      syncChildren($("#cols"), nodes);
+      for (const id of caches.board.keys()) if (!live.has(id)) caches.board.delete(id);
+      for (const id of columnViews.keys()) if (!columns.some(column => column.id === id)) columnViews.delete(id);
+    }
+
+    const fitName = input => { input.style.width = `calc(${Math.max(3, input.value.length) * 1.02 + 1}ch + 0.6rem)`; };
+
+    function columnView(column) {
+      let v = columnViews.get(column.id);
+      if (!v) {
+        const node = el("section", "col");
+        node.dataset.id = column.id;
+        const head = el("header", "col-head");
+        const name = el("input", "col-name");
+        Object.assign(name, {readOnly: true, maxLength: 60, spellcheck: false, autocomplete: "off"});
+        name.setAttribute("aria-label", "Column name");
+        name.setAttribute("enterkeyhint", "done");
+        name.addEventListener("pointerdown", event => { if (event.pointerType === "mouse") name.readOnly = false; });
+        name.addEventListener("input", () => fitName(name));
+        name.addEventListener("keydown", event => {
+          if (name.readOnly && event.key === "Enter") { event.preventDefault(); renameColumn(column.id); }
+          else if (event.key === "Enter") { event.preventDefault(); name.blur(); }
+          else if (event.key === "Escape") { name.value = columnById(column.id)?.name || ""; name.blur(); }
+        });
+        name.addEventListener("blur", () => {
+          name.readOnly = true;
+          const current = columnById(column.id);
+          const value = name.value.trim();
+          if (current && value && value !== current.name) commit([put("column", {...current, name: value})], "rename");
+          else if (current) { name.value = current.name; fitName(name); }
+        });
+        const count = el("span", "col-count");
+        const doneMark = el("span", "col-done", "✓");
+        doneMark.title = "Cards here count as done";
+        const add = button("icon-button add-here", "+", () => openInlineAdd(column.id));
+        add.setAttribute("aria-label", "Add a card here");
+        const more = button("icon-button col-more", "⋯", () => columnMenu(column.id, more));
+        more.setAttribute("aria-label", "Column actions");
+        more.setAttribute("aria-haspopup", "menu");
+        more.setAttribute("aria-expanded", "false");
+        head.append(name, count, doneMark, add, more);
+
+        const form = el("div", "add-form");
+        const input = el("textarea", "add-input");
+        Object.assign(input, {rows: 1, maxLength: 500, placeholder: "Card title"});
+        input.setAttribute("aria-label", "New card title");
+        const parse = el("div", "parse");
+        form.hidden = true;
+        form.append(input, parse);
+        sigilFields.set(parse, attachSuggest(input));
+
+        const scroll = el("div", "col-scroll");
+        const list = el("ol", "cards");
+        const foot = button("col-foot", "", () => {
+          if (S.reveal.has(column.id)) S.reveal.delete(column.id);
+          else S.reveal.add(column.id);
+          render();
+        });
+        scroll.append(list, foot);
+        node.append(head, form, scroll);
+
+        input.addEventListener("input", () => { autosize(input); parsePreview(parse, input.value); });
+        input.addEventListener("keydown", event => {
+          if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+            event.preventDefault();
+            if (createCard(column.id, input.value)) {
+              input.value = "";
+              autosize(input);
+              parsePreview(parse, "");
+              scroll.scrollTo({top: 0, behavior: "smooth"});
+            }
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            input.value = "";
+            form.hidden = true;
+            add.focus();
+          }
+        });
+        input.addEventListener("blur", () => { if (!input.value.trim()) form.hidden = true; });
+
+        v = {node, name, count, doneMark, list, scroll, foot, form, input, parse};
+        columnViews.set(column.id, v);
+      }
+      if (document.activeElement !== v.name) {
+        v.name.value = column.name;
+        fitName(v.name);
+      }
+      return v;
+    }
+
+    function openInlineAdd(columnId) {
+      const v = columnViews.get(columnId);
+      if (!v) return;
+      v.form.hidden = false;
+      parsePreview(v.parse, v.input.value);
+      v.input.focus();
+      if (phone.matches) v.node.scrollIntoView({behavior: "smooth", inline: "start", block: "nearest"});
+    }
+
+    function renameColumn(columnId) {
+      const v = columnViews.get(columnId);
+      if (!v) return;
+      v.name.readOnly = false;
+      v.name.focus();
+      v.name.select();
+    }
+
+    function renderGroups(container, groups, cache) {
+      const live = new Set();
+      const nodes = groups.map(group => {
+        let g = cache.groups.get(group.key);
+        if (!g) {
+          g = {node: el("section", "group"), head: el("h3", "group-head"), list: el("ol", "cards")};
+          g.node.append(g.head, g.list);
+          cache.groups.set(group.key, g);
+        }
+        g.head.className = `group-head${group.late ? " is-late" : ""}`;
+        g.head.replaceChildren(el("span", "", group.title), el("span", "count", String(group.cards.length)),
+          ...(group.meta ? [el("span", "meta", group.meta)] : []));
+        syncChildren(g.list, group.cards.map(card => {
+          live.add(card.id);
+          return cardNode(card, {done: group.done, where: columnById(card.col)?.name}, cache.cards);
+        }));
+        return g.node;
+      });
+      syncChildren(container, nodes);
+      for (const id of cache.cards.keys()) if (!live.has(id)) cache.cards.delete(id);
+      for (const key of cache.groups.keys()) if (!groups.some(group => group.key === key)) cache.groups.delete(key);
+    }
+
+    const byUrgency = (a, b) => (a.prio ?? 9) - (b.prio ?? 9) || (a.due || "9999").localeCompare(b.due || "9999") || a.order - b.order;
+
+    function renderToday() {
+      $("#today-date").textContent = new Date().toLocaleDateString("en-GB", {weekday: "long", day: "numeric", month: "long"}).toLowerCase();
+      const cards = todayCards();
+      const late = cards.filter(card => card.due && card.due < todayKey).sort((a, b) => a.due.localeCompare(b.due) || byUrgency(a, b));
+      const now = cards.filter(card => !late.includes(card)).sort(byUrgency);
+      const doneId = doneColumnId();
+      const finished = S.board.cards.filter(card => card.col === doneId && card.doneAt && iso(new Date(card.doneAt)) === todayKey && passesFilter(card))
+        .sort((a, b) => b.doneAt - a.doneAt);
+      const groups = [];
+      if (late.length) groups.push({key: "late", title: "overdue", late: true, cards: late});
+      if (now.length) groups.push({key: "now", title: "today", cards: now});
+      if (finished.length) groups.push({key: "finished", title: "done today", done: true, cards: finished});
+      const container = $("#today-groups");
+      renderGroups(container, groups, caches.today);
+      if (!late.length && !now.length) {
+        container.prepend(el("p", "empty-state", finished.length ? "All clear for today." : "Nothing due today. Star a card or add one above."));
+      }
+    }
+
+    function renderUpcoming() {
+      const doneId = doneColumnId();
+      const dated = [];
+      for (const card of S.board.cards) {
+        if (card.col === doneId || !passesFilter(card)) continue;
+        const day = isScheduled(card) ? card.start : card.due;
+        if (day && day > todayKey) dated.push({card, day});
+      }
+      dated.sort((a, b) => a.day.localeCompare(b.day) || byUrgency(a.card, b.card));
+      const groups = [];
+      for (const {card, day} of dated) {
+        let group = groups.at(-1);
+        if (group?.key !== day) {
+          const days = daysFromToday(day);
+          group = {key: day, title: dayTitle(day), meta: days > 1 ? `in ${days}d` : "", cards: []};
+          groups.push(group);
+        }
+        group.cards.push(card);
+      }
+      const container = $("#upcoming-groups");
+      renderGroups(container, groups, caches.upcoming);
+      if (!groups.length) container.prepend(el("p", "empty-state", "Nothing scheduled. Cards with a future due date or snooze show up here."));
+    }
+
+    function autosize(textarea) {
+      textarea.style.height = "auto";
+      textarea.style.height = `${textarea.scrollHeight}px`;
+    }
+
+    // Menus.
+
+    let menu = null;
+
+    function openMenu(anchor, items) {
+      closeMenu();
+      const node = el("div", "menu");
+      node.setAttribute("role", "menu");
+      for (const item of items) {
+        if (item === "rule") { node.append(el("hr")); continue; }
+        if (item.choices) {
+          const row = el("div", "menu-row");
+          row.append(el("span", "", item.label));
+          for (const choice of item.choices) {
+            const option = button(choice.color ? "tagged" : "", choice.label, () => { closeMenu(); choice.run(); });
+            if (choice.color) option.style.setProperty("--c", choice.color);
+            option.setAttribute("aria-pressed", String(Boolean(choice.on)));
+            row.append(option);
+          }
+          node.append(row);
+          continue;
+        }
+        const entry = item.href ? el("a", "", item.label) : button(item.danger ? "danger" : "", item.label, () => { closeMenu(); item.run(); });
+        if (item.href) entry.href = item.href;
+        if (item.hint) entry.append(el("span", "menu-hint", item.hint));
+        entry.setAttribute("role", "menuitem");
+        if (item.disabled) entry.disabled = true;
+        node.append(entry);
+      }
+      document.body.append(node);
+      // The anchor is an element, or a point {x, y} for a right-click.
+      const rect = anchor.getBoundingClientRect ? anchor.getBoundingClientRect()
+        : {top: anchor.y, bottom: anchor.y, left: anchor.x, right: anchor.x};
+      const width = node.offsetWidth;
+      const height = node.offsetHeight;
+      const top = rect.bottom + 6 + height > innerHeight - 8 ? rect.top - height - 6 : rect.bottom + 6;
+      const left = anchor.getBoundingClientRect ? rect.right - width : rect.left;
+      node.style.top = `${Math.max(8, Math.min(top, innerHeight - height - 8))}px`;
+      node.style.left = `${Math.max(8, Math.min(left, innerWidth - width - 8))}px`;
+      anchor.setAttribute?.("aria-expanded", "true");
+      menu = {node, anchor};
+      node.querySelector("button:not(:disabled), a")?.focus({preventScroll: true});
+    }
+
+    // Arrows walk a menu: ↑ ↓ between lines, ← → along a row of choices such as priority or tags.
+    function menuArrow(key) {
+      const lines = [...menu.node.children].filter(line => line.matches(".menu-row") || (line.matches("button, a") && !line.disabled));
+      const current = document.activeElement;
+      const at = lines.findIndex(line => line === current || line.contains(current));
+      const line = lines[at];
+      if (key === "ArrowLeft" || key === "ArrowRight") {
+        if (!line?.matches(".menu-row")) return;
+        const choices = $$("button", line);
+        const next = choices.indexOf(current) + (key === "ArrowRight" ? 1 : -1);
+        choices[(next + choices.length) % choices.length].focus();
+        return;
+      }
+      const step = key === "ArrowDown" ? 1 : -1;
+      const target = lines[at < 0 ? (step > 0 ? 0 : lines.length - 1) : (at + step + lines.length) % lines.length];
+      if (!target) return;
+      (target.matches(".menu-row") ? $("button[aria-pressed='true']", target) || $("button", target) : target).focus();
+    }
+
+    function closeMenu() {
+      if (!menu) return;
+      menu.node.remove();
+      menu.anchor.setAttribute?.("aria-expanded", "false");
+      menu = null;
+    }
+
+    function columnMenu(columnId, anchor) {
+      if (menu?.anchor === anchor) { closeMenu(); return; }
+      const columns = sortedColumns();
+      const index = columns.findIndex(column => column.id === columnId);
+      const column = columns[index];
+      const cards = S.board.cards.filter(card => card.col === columnId);
+      const doneId = doneColumnId();
+      const swap = other => commit([put("column", {...column, order: other.order}), put("column", {...other, order: column.order})], "reorder columns");
+      const setLimit = limit => commit([put("column", {...column, limit})], "limit");
+      openMenu(anchor, [
+        {label: "rename", run: () => renameColumn(columnId)},
+        {label: "← move left", disabled: index === 0, run: () => swap(columns[index - 1])},
+        {label: "move right →", disabled: index === columns.length - 1, run: () => swap(columns[index + 1])},
+        ...(columnId === doneId ? [] : [
+          {label: "limit", choices: [null, 2, 3, 5, 8].map(limit => ({label: limit ?? "–", on: (column.limit ?? null) === limit, run: () => setLimit(limit)}))},
+          {label: "use as done column", run: () => commit(S.board.columns.map(other => put("column", {...other, done: other.id === columnId})), "done column")},
+        ]),
+        "rule",
+        {label: `clear ${plural(cards.length, "card")}`, disabled: !cards.length, run: () => removeCards(cards, `Cleared ${column.name}`)},
+        {label: "delete column", danger: true, disabled: columns.length === 1, run: () => {
+          commit([del("column", column.id)], "delete column");
+          toast(`Deleted ${column.name}${cards.length ? ` and ${plural(cards.length, "card")}` : ""}`, true);
+        }},
+      ]);
+    }
+
+    function moreMenu(anchor) {
+      if (menu?.anchor === anchor) { closeMenu(); return; }
+      openMenu(anchor, [
+        {label: "tags", run: openTags},
+        {label: "calendar feed", run: openCalendar},
+        {label: "shortcuts", hint: "?", run: () => openDialog($("#help"))},
+        {label: "compact cards", hint: S.compact ? "on" : "off", run: toggleCompact},
+        ...(S.history.length ? [{label: `undo ${S.history.at(-1).label}`, hint: "⌘Z", run: undo}] : []),
+        "rule",
+        {label: "export backup", run: exportBoard},
+        {label: "lock", run: lockApp},
+      ]);
+    }
+
+    // Toast with undo; it moves into an open dialog so it stays above the backdrop.
+
+    let toastTimer = 0;
+
+    function toast(message, withUndo) {
+      const node = $("#toast");
+      (document.querySelector("dialog[open]") || document.body).append(node);
+      $("#toast-text").textContent = message;
+      $("#toast-action").hidden = !withUndo;
+      node.classList.remove("is-hidden");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(hideToast, withUndo ? 6000 : 3000);
+    }
+
+    function hideToast() {
+      $("#toast").classList.add("is-hidden");
+    }
+
+    $("#toast-action").addEventListener("click", () => { hideToast(); undo(); });
+
+    function toggleCompact() {
+      S.compact = !S.compact;
+      saved.set("kanban-compact", S.compact);
+      root.classList.toggle("compact", S.compact);
+      toast(S.compact ? "Compact cards" : "Comfortable cards");
+    }
+
+    async function exportBoard() {
+      try {
+        const response = await fetch(`${API}/export`, {credentials: "same-origin", cache: "no-store"});
+        if (response.status === 401) { showLock(); return; }
+        if (!response.ok) throw new Error();
+        const link = el("a");
+        link.href = URL.createObjectURL(await response.blob());
+        link.download = `kanban-${iso(new Date())}.json`;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+        toast("Backup downloaded");
+      } catch {
+        toast("Couldn't export: the server is unreachable");
+      }
+    }
+
+    $("#sel-complete").addEventListener("click", () => bulkComplete([...S.selected].map(cardById).filter(Boolean)));
+    $("#sel-delete").addEventListener("click", () => {
+      const cards = [...S.selected].map(cardById).filter(Boolean);
+      removeCards(cards, `Deleted ${plural(cards.length, "card")}`);
+      clearSelection();
+    });
+    $("#sel-more").addEventListener("click", event => {
+      if (menu?.anchor === event.currentTarget) { closeMenu(); return; }
+      const first = [...S.selected][0];
+      if (first) cardMenu(first, event.currentTarget);
+    });
+    $("#sel-clear").addEventListener("click", clearSelection);
+
+    function openDialog(dialog) {
+      closeMenu();
+      for (const open of $$("dialog[open]")) if (open !== dialog) open.close();
+      if (!dialog.open) dialog.showModal();
+      $(".sheet", dialog)?.focus({preventScroll: true});
+    }
+
+    for (const dialog of $$("dialog")) {
+      dialog.addEventListener("click", event => {
+        if (event.target === dialog || event.target.closest("[data-close]")) dialog.close();
+      });
+    }
+
+    // Card editor.
+
+    const eTitle = $("#e-title");
+    const eNotes = $("#e-notes");
+    const eDue = $("#e-due");
+    const eStart = $("#e-start");
+    const eNewTag = $("#e-new-tag");
+    const eItem = $("#e-item");
+
+    function segButton(label, pressed, onClick, key, className = "") {
+      const node = button(className, label, onClick);
+      node.dataset.key = key;
+      node.setAttribute("aria-pressed", String(pressed));
+      return node;
+    }
+
+    function openEditor(id) {
+      const card = cardById(id);
+      if (!card) return;
+      S.editing = id;
+      S.editorOpen = new Set([card.start && "snooze", card.repeat && "repeat", checklistOf(card).length && "checklist"].filter(Boolean));
+      fillEditor(true);
+      openDialog(editor);
+      autosize(eTitle);
+      autosize(eNotes);
+    }
+
+    const editCard = (patch, label) => S.editing && editCardById(S.editing, patch, label);
+
+    function fillEditor(force) {
+      const card = cardById(S.editing);
+      if (!card) { if (editor.open) editor.close(); return; }
+      const done = isDone(card);
+      if (force || document.activeElement !== eTitle) { eTitle.value = card.title; autosize(eTitle); }
+      if (force || document.activeElement !== eNotes) { eNotes.value = card.notes || ""; autosize(eNotes); }
+      if (document.activeElement !== eDue) eDue.value = card.due || "";
+      if (document.activeElement !== eStart) eStart.value = card.start || "";
+      $("#e-star").setAttribute("aria-pressed", String(Boolean(card.star)));
+      $("#e-star").textContent = card.star ? "★ today" : "☆ today";
+      $("#e-star").hidden = done;
+      $("#e-complete").textContent = done ? "reopen" : "complete";
+      $("#e-complete").hidden = !doneColumnId();
+
+      keepFocus($("#e-col"), () => $("#e-col").replaceChildren(...sortedColumns().map(column =>
+        segButton(column.name, card.col === column.id, () => moveTo(cardById(S.editing), column.id), column.id))));
+
+      keepFocus($("#e-prio"), () => $("#e-prio").replaceChildren(...PRIORITIES.map(prio =>
+        segButton(prio == null ? "none" : `P${prio}`, card.prio === prio, () => editCard({prio}, "priority"), String(prio), prio == null ? "" : `p${prio}`))));
+
+      const today = startOfToday();
+      const dueQuick = [["today", 0], ["tomorrow", 1], ["+1w", 7]].map(([label, days]) => {
+        const value = iso(addDays(today, days));
+        return segButton(label, card.due === value, () => editCard({due: value}, "due date"), label);
+      });
+      if (card.due) dueQuick.push(segButton("clear", false, () => editCard({due: null}, "due date"), "clear"));
+      keepFocus($("#e-due-quick"), () => $("#e-due-quick").replaceChildren(...dueQuick));
+
+      const nextMonday = iso(addDays(today, ((8 - today.getDay()) % 7) || 7));
+      const startQuick = [["tomorrow", iso(addDays(today, 1))], ["next week", nextMonday], ["next month", iso(addMonths(today, 1))]]
+        .map(([label, value]) => segButton(label, card.start === value, () => editCard({start: value}, "snooze"), label));
+      if (card.start) startQuick.push(segButton("clear", false, () => editCard({start: null}, "snooze"), "clear"));
+      keepFocus($("#e-start-quick"), () => $("#e-start-quick").replaceChildren(...startQuick));
+
+      keepFocus($("#e-repeat"), () => {
+        const options = REPEATS.map(([value, label]) =>
+          segButton(label, (card.repeat ?? null) === value, () => editCard({repeat: value}, "repeat"), String(value)));
+        if (card.repeat && !REPEATS.some(([value]) => value === card.repeat)) options.push(segButton(repeatLabel(card.repeat), true, () => {}, card.repeat));
+        $("#e-repeat").replaceChildren(...options);
+      });
+
+      keepFocus($("#e-tags"), () => $("#e-tags").replaceChildren(...S.board.tags.map(tag => {
+        const on = card.tags.includes(tag.id);
+        const chip = segButton(tag.name, on, () => {
+          const current = cardById(S.editing);
+          editCard({tags: on ? current.tags.filter(id => id !== tag.id) : [...current.tags, tag.id]}, "tags");
+        }, tag.id, "chip");
+        chip.style.setProperty("--c", tag.color);
+        return chip;
+      })));
+
+      const show = field => S.editorOpen.has(field);
+      for (const node of $$("[data-field]", editor)) node.hidden = !show(node.dataset.field);
+      const more = [["snooze", "+ snooze"], ["repeat", "+ repeat"], ["checklist", "+ checklist"]].filter(([field]) => !show(field));
+      keepFocus($("#e-more"), () => $("#e-more").replaceChildren(...more.map(([field, label]) => {
+        const node = button("", label, () => {
+          S.editorOpen.add(field);
+          fillEditor(false);
+          ({snooze: eStart, checklist: eItem})[field]?.focus();
+        });
+        node.dataset.key = field;
+        return node;
+      })));
+
+      $("#e-checklist-box").hidden = !show("checklist");
+      renderChecklist(card);
+
+      const links = [...new Set((card.notes || "").match(/https?:\/\/[^\s<>"'()]+/g) || [])].slice(0, 8);
+      $("#e-links").replaceChildren(...links.map(href => {
+        const link = el("a", "", href.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""));
+        Object.assign(link, {href, target: "_blank", rel: "noopener noreferrer"});
+        return link;
+      }));
+      $("#e-links").hidden = !links.length;
+
+      $("#e-stamp").textContent = done && card.doneAt ? `done ${ago(card.doneAt)}`
+        : `created ${ago(card.created)}${card.updated - card.created > 60000 ? ` · edited ${ago(card.updated)}` : ""}`;
+    }
+
+    function renderChecklist(card) {
+      const list = $("#e-items");
+      const items = checklistOf(card);
+      const ticked = items.filter(item => item.done).length;
+      $("#e-progress").textContent = items.length ? `${ticked}/${items.length}` : "";
+      if (list.contains(document.activeElement) && document.activeElement.matches("input")) return;
+      const update = next => editCard({checklist: next(checklistOf(cardById(S.editing)))});
+      keepFocus(list, () => list.replaceChildren(...items.map(item => {
+        const row = el("li", "item");
+        const box = button("mini-check", "", () => update(all => all.map(entry => entry.id === item.id ? {...entry, done: !entry.done} : entry)));
+        box.innerHTML = CHECK;
+        box.dataset.key = `box-${item.id}`;
+        box.setAttribute("aria-pressed", String(item.done));
+        box.setAttribute("aria-label", item.done ? "Untick" : "Tick");
+        const input = el("input", `item-text${item.done ? " is-done" : ""}`);
+        Object.assign(input, {value: item.text, maxLength: 300});
+        input.dataset.key = `text-${item.id}`;
+        input.setAttribute("aria-label", "Checklist item");
+        input.addEventListener("input", () => update(all => all.map(entry => entry.id === item.id ? {...entry, text: input.value} : entry)));
+        input.addEventListener("blur", () => { const current = cardById(S.editing); if (current) setTimeout(() => renderChecklist(cardById(S.editing) || current)); });
+        input.addEventListener("keydown", event => {
+          if (event.key === "Enter") { event.preventDefault(); eItem.focus(); }
+          else if (event.key === "Backspace" && !input.value) {
+            event.preventDefault();
+            const previous = row.previousElementSibling?.querySelector("input");
+            (previous || eItem).focus();
+            update(all => all.filter(entry => entry.id !== item.id));
+          }
+        });
+        const remove = button("icon-button", "×", () => update(all => all.filter(entry => entry.id !== item.id)));
+        remove.dataset.key = `remove-${item.id}`;
+        remove.setAttribute("aria-label", "Remove item");
+        row.append(box, input, remove);
+        return row;
+      })));
+    }
+
+    eTitle.addEventListener("input", () => { autosize(eTitle); editCard({title: eTitle.value}); });
+    eTitle.addEventListener("keydown", event => {
+      if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); eNotes.focus(); }
+    });
+    eNotes.addEventListener("input", () => { autosize(eNotes); editCard({notes: eNotes.value}); });
+    eDue.addEventListener("change", () => editCard({due: eDue.value || null}, "due date"));
+    eStart.addEventListener("change", () => editCard({start: eStart.value || null}, "snooze"));
+    eItem.addEventListener("keydown", event => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      const text = eItem.value.trim();
+      if (!text) return;
+      eItem.value = "";
+      editCard({checklist: [...checklistOf(cardById(S.editing)), {id: uid(), text, done: false}]});
+      renderChecklist(cardById(S.editing));
+    });
+    function tagEditing(name) {
+      const card = cardById(S.editing);
+      if (!name || !card) return;
+      const {tag, ops} = ensureTag(name);
+      commit([...ops, put("card", {...card, tags: [...new Set([...card.tags, tag.id])], updated: Date.now()})], "tags");
+    }
+
+    eNewTag.addEventListener("keydown", event => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      tagEditing(eNewTag.value.trim().replace(/^#/, ""));
+      eNewTag.value = "";
+    });
+    attachSuggest(eNewTag, {exclude: () => new Set(cardById(S.editing)?.tags || []), pick: tagEditing});
+    $("#e-star").addEventListener("click", () => { const card = cardById(S.editing); if (card) editCard({star: !card.star}, "star"); });
+    $("#e-complete").addEventListener("click", () => {
+      const card = cardById(S.editing);
+      if (!card) return;
+      editor.close();
+      if (isDone(card)) reopenCard(card);
+      else completeCard(card);
+    });
+    $("#e-delete").addEventListener("click", () => {
+      const card = cardById(S.editing);
+      editor.close();
+      if (card) removeCards([card], `Deleted “${short(card.title)}”`);
+    });
+    editor.addEventListener("close", () => {
+      const id = S.editing;
+      S.editing = null;
+      eNewTag.value = "";
+      eItem.value = "";
+      flush();
+      currentCache().get(id)?.node.focus({preventScroll: true});
+    });
+
+    // New card sheet (n, the + button, the palette).
+
+    function openAdder(columnId, star = S.view === "today") {
+      S.addColumn = columnById(columnId) ? columnId : firstOpenColumn();
+      S.addStar = star;
+      renderAdder();
+      parsePreview($("#a-parse"), $("#a-input").value);
+      openDialog(adder);
+      $("#a-input").focus();
+    }
+
+    function renderAdder() {
+      keepFocus($("#a-col"), () => $("#a-col").replaceChildren(...sortedColumns().map(column =>
+        segButton(column.name, S.addColumn === column.id, () => { S.addColumn = column.id; renderAdder(); }, column.id))));
+    }
+
+    sigilFields.set($("#a-parse"), attachSuggest($("#a-input")));
+    sigilFields.set($("#today-parse"), attachSuggest($("#today-input")));
+    attachSuggest($("#pal-input"));
+    $("#a-input").addEventListener("input", event => { autosize(event.target); parsePreview($("#a-parse"), event.target.value); });
+    $("#a-input").addEventListener("keydown", event => {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); $("#adder-form").requestSubmit(); }
+    });
+    $("#adder-form").addEventListener("submit", event => {
+      event.preventDefault();
+      const input = $("#a-input");
+      if (!createCard(S.addColumn, input.value, {star: S.addStar})) { input.focus(); return; }
+      toast(`Added to ${columnById(S.addColumn)?.name}`);
+      input.value = "";
+      autosize(input);
+      parsePreview($("#a-parse"), "");
+      input.focus();
+    });
+
+    $("#today-input").addEventListener("input", event => parsePreview($("#today-parse"), event.target.value));
+    $("#today-add").addEventListener("submit", event => {
+      event.preventDefault();
+      const input = $("#today-input");
+      const parsed = parseQuick(input.value);
+      if (createCard(firstOpenColumn(), input.value, {star: !parsed.due && !parsed.start})) {
+        input.value = "";
+        parsePreview($("#today-parse"), "");
+      }
+    });
+
+    // Palette: search cards, run commands, or create a card from what was typed.
+
+    const palInput = $("#pal-input");
+    let palItems = [];
+    let palIndex = 0;
+
+    function openPalette() {
+      palInput.value = "";
+      palIndex = 0;
+      renderPalette();
+      openDialog(palette);
+      palInput.focus();
+    }
+
+    function commands() {
+      return [
+        {icon: "+", label: "New card", hint: "n", run: () => openAdder(focusedColumn())},
+        {icon: "▦", label: "Board", hint: "b", run: () => setView("board")},
+        {icon: "☀", label: "Today", hint: "t", run: () => setView("today")},
+        {icon: "→", label: "Upcoming", hint: "u", run: () => setView("upcoming")},
+        ...S.board.tags.map(tag => ({icon: "", dot: tag.color, label: `${S.filter.has(tag.id) ? "Stop filtering" : "Filter"} #${tag.name}`, run: () => toggleFilter(tag.id)})),
+        ...(S.filter.size ? [{icon: "×", label: "Clear filters", run: clearFilters}] : []),
+        ...SORTS.filter(sort => sort !== S.sort).map(sort => ({icon: "↕", label: `Sort by ${sort}`, run: () => { setView("board"); setSort(sort); }})),
+        ...(S.history.length ? [{icon: "↺", label: `Undo ${S.history.at(-1).label}`, hint: "⌘Z", run: undo}] : []),
+        {icon: "#", label: "Manage tags", run: openTags},
+        {icon: "◐", label: "Toggle theme", run: toggleTheme},
+        {icon: "⌁", label: "Calendar feed", run: openCalendar},
+        {icon: "?", label: "Keyboard shortcuts", hint: "?", run: () => openDialog($("#help"))},
+        {icon: "≡", label: S.compact ? "Comfortable cards" : "Compact cards", run: toggleCompact},
+        {icon: "↓", label: "Export backup", run: exportBoard},
+        {icon: "⏻", label: "Lock", run: lockApp},
+      ];
+    }
+
+    function renderPalette() {
+      const query = palInput.value.trim();
+      const q = query.toLowerCase();
+      const sections = [];
+      if (!q) {
+        const recent = S.board.cards.filter(card => !isDone(card)).sort((a, b) => b.updated - a.updated).slice(0, 5);
+        if (recent.length) sections.push(["recent", recent.map(card => ({card}))]);
+        sections.push(["commands", commands()]);
+      } else {
+        const words = q.split(/\s+/);
+        const cards = S.board.cards.filter(card => {
+          const haystack = [card.title, card.notes, ...card.tags.map(id => tagById.get(id)?.name || ""),
+            ...checklistOf(card).map(item => item.text)].join("\n").toLowerCase();
+          return words.every(word => haystack.includes(word));
+        }).sort((a, b) => isDone(a) - isDone(b) || b.updated - a.updated).slice(0, 30);
+        const matching = commands().filter(command => command.label.toLowerCase().includes(q));
+        const parsed = parseQuick(query);
+        const create = parsed.title ? [{icon: "+", label: `Create “${parsed.title}”`, hint: columnById(firstOpenColumn())?.name, create: query}] : [];
+        if (create.length && (parsed.found || !cards.length)) sections.push(["new card", create]);
+        if (cards.length) sections.push(["cards", cards.map(card => ({card}))]);
+        if (matching.length) sections.push(["commands", matching]);
+        if (create.length && !parsed.found && cards.length) sections.push(["new card", create]);
+      }
+      palItems = sections.flatMap(([, items]) => items);
+      palIndex = Math.max(0, Math.min(palIndex, palItems.length - 1));
+      const nodes = [];
+      let index = 0;
+      for (const [title, items] of sections) {
+        nodes.push(el("li", "pal-section", title));
+        for (const item of items) {
+          const position = index++;
+          const row = el("li", "pal-item");
+          row.setAttribute("role", "option");
+          row.setAttribute("aria-selected", String(position === palIndex));
+          row.addEventListener("pointermove", () => { if (palIndex !== position) { palIndex = position; markPalette(); } });
+          row.addEventListener("click", () => { palIndex = position; runPalette(); });
+          if (item.card) {
+            const card = item.card;
+            const done = isDone(card);
+            const icon = el("span", `pal-icon${card.prio != null && !done ? ` p${card.prio}` : ""}`, done ? "✓" : card.prio != null ? `P${card.prio}` : "·");
+            const meta = [columnById(card.col)?.name, card.due && !done ? dueInfo(card.due).label : ""].filter(Boolean).join(" · ");
+            row.append(icon, el("span", `pal-label${done ? " is-done" : ""}`, card.title || "untitled"), el("span", "pal-meta", meta));
+          } else {
+            const icon = el("span", `pal-icon${item.dot ? " dot" : ""}`, item.icon);
+            if (item.dot) icon.style.setProperty("--c", item.dot);
+            row.append(icon, el("span", `pal-label${item.create ? "" : " is-command"}`, item.label), el("span", "pal-meta", item.hint || ""));
+          }
+          nodes.push(row);
+        }
+      }
+      if (!palItems.length) nodes.push(el("li", "pal-empty", "No matches."));
+      $("#pal-list").replaceChildren(...nodes);
+    }
+
+    function markPalette() {
+      const rows = $$(".pal-item", palette);
+      rows.forEach((row, index) => row.setAttribute("aria-selected", String(index === palIndex)));
+      rows[palIndex]?.scrollIntoView({block: "nearest"});
+    }
+
+    function runPalette() {
+      const item = palItems[palIndex];
+      if (!item) return;
+      palette.close();
+      if (item.card) openEditor(item.card.id);
+      else if (item.create) {
+        const column = firstOpenColumn();
+        if (createCard(column, item.create, {star: S.view === "today"})) toast(`Added to ${columnById(column)?.name}`);
+      } else item.run();
+    }
+
+    palInput.addEventListener("input", () => { palIndex = 0; renderPalette(); });
+    palInput.addEventListener("keydown", event => {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        if (!palItems.length) return;
+        palIndex = (palIndex + (event.key === "ArrowDown" ? 1 : -1) + palItems.length) % palItems.length;
+        markPalette();
+      } else if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        runPalette();
+      }
+    });
+
+    // Tags and colours.
+
+    let colorsFor = null;
+
+    function openTags() {
+      colorsFor = null;
+      renderTagManager(true);
+      openDialog(tagsDialog);
+    }
+
+    function colorPicker(current, choose) {
+      const box = el("div", "colors");
+      const grid = el("div", "color-grid");
+      for (const [name, color] of PALETTE) {
+        const swatch = button("swatch", "", () => choose(color));
+        swatch.style.setProperty("--c", color);
+        swatch.dataset.key = `color-${color}`;
+        swatch.title = name;
+        swatch.setAttribute("aria-label", name);
+        swatch.setAttribute("aria-pressed", String(color === current));
+        grid.append(swatch);
+      }
+      const custom = el("div", "color-custom");
+      const picker = el("label", "picker");
+      picker.title = "Any colour";
+      const native = el("input");
+      native.type = "color";
+      native.value = current;
+      native.setAttribute("aria-label", "Any colour");
+      native.addEventListener("change", () => choose(native.value.toLowerCase()));
+      picker.append(native);
+      const hex = el("input", "hex");
+      Object.assign(hex, {value: current, maxLength: 7, spellcheck: false});
+      hex.setAttribute("aria-label", "Hex colour");
+      hex.addEventListener("keydown", event => {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        const value = hex.value.trim().replace(/^#?/, "#").toLowerCase();
+        if (/^#[0-9a-f]{6}$/.test(value)) choose(value);
+        else hex.select();
+      });
+      custom.append(picker, hex, el("span", "label", "any colour, or a hex code"));
+      box.append(grid, custom);
+      return box;
+    }
+
+    function renderTagManager(force) {
+      const list = $("#tag-list");
+      if (!force && list.contains(document.activeElement) && document.activeElement.matches("input")) return;
+      const counts = new Map();
+      for (const card of S.board.cards) for (const id of card.tags) counts.set(id, (counts.get(id) || 0) + 1);
+      keepFocus(list, () => list.replaceChildren(...S.board.tags.map(tag => tagRow(tag, counts.get(tag.id) || 0))));
+      $("#tags-empty").hidden = S.board.tags.length > 0;
+      const swatch = $("#tag-new-swatch");
+      if (!swatch.dataset.chosen) swatch.dataset.color = nextColor();
+      swatch.style.setProperty("--c", swatch.dataset.color);
+      swatch.setAttribute("aria-expanded", String(colorsFor === "new"));
+      $("#tag-new .colors")?.remove();
+      if (colorsFor === "new") $("#tag-new").append(colorPicker(swatch.dataset.color, color => {
+        swatch.dataset.color = color;
+        swatch.dataset.chosen = "1";
+        colorsFor = null;
+        renderTagManager(true);
+        $("#tag-new-name").focus();
+      }));
+    }
+
+    function tagRow(tag, count) {
+      const row = el("li", "tag-row");
+      row.style.setProperty("--c", tag.color);
+      const swatch = button("swatch", "", () => { colorsFor = colorsFor === tag.id ? null : tag.id; renderTagManager(true); });
+      swatch.style.setProperty("--c", tag.color);
+      swatch.dataset.key = `swatch-${tag.id}`;
+      swatch.setAttribute("aria-label", `Colour of ${tag.name}`);
+      swatch.setAttribute("aria-expanded", String(colorsFor === tag.id));
+      const name = el("input", "tag-name");
+      Object.assign(name, {value: tag.name, maxLength: 40, spellcheck: false, autocomplete: "off"});
+      name.size = Math.max(4, tag.name.length + 1);
+      name.dataset.key = `name-${tag.id}`;
+      name.setAttribute("aria-label", "Tag name");
+      name.addEventListener("input", () => { name.size = Math.max(4, name.value.length + 1); });
+      name.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); name.blur(); } });
+      name.addEventListener("change", () => {
+        const current = tagById.get(tag.id);
+        const value = name.value.trim().replace(/^#/, "");
+        if (current && value && value !== current.name) commit([put("tag", {...current, name: value})], "rename tag");
+        else name.value = current?.name || "";
+      });
+      const remove = button("icon-button danger", "×", () => {
+        commit([del("tag", tag.id)], "delete tag");
+        toast(`Deleted #${tag.name}`, true);
+      });
+      remove.dataset.key = `remove-${tag.id}`;
+      remove.setAttribute("aria-label", `Delete ${tag.name}`);
+      row.append(swatch, name, el("span", "tag-count", plural(count, "card")), remove);
+      if (colorsFor === tag.id) {
+        row.append(colorPicker(tag.color, color => commit([put("tag", {...tagById.get(tag.id), color})], "colour")));
+      }
+      return row;
+    }
+
+    $("#tag-new-swatch").addEventListener("click", () => { colorsFor = colorsFor === "new" ? null : "new"; renderTagManager(true); });
+    $("#tag-new").addEventListener("submit", event => {
+      event.preventDefault();
+      const input = $("#tag-new-name");
+      const name = input.value.trim().replace(/^#/, "");
+      if (!name) return;
+      if (tagNamed(name)) { toast(`#${name} already exists`); return; }
+      const swatch = $("#tag-new-swatch");
+      commit(ensureTag(name, swatch.dataset.color).ops, "add tag");
+      delete swatch.dataset.chosen;
+      input.value = "";
+      colorsFor = null;
+      renderTagManager(true);
+    });
+
+    // Calendar feed.
+
+    async function openCalendar() {
+      openDialog($("#calendar"));
+      $("#feed").value = "loading…";
+      $("#feed-note").textContent = "";
+      try {
+        const response = await fetch(`${API}/calendar`, {credentials: "same-origin", cache: "no-store"});
+        if (response.status === 401) { showLock(); return; }
+        const {path} = await response.json();
+        const url = `${location.origin}${path}`;
+        $("#feed").value = url;
+        $("#feed-subscribe").href = url.replace(/^https?:/, "webcal:");
+      } catch {
+        $("#feed").value = "";
+        $("#feed-note").textContent = "can't reach the board";
+      }
+    }
+
+    $("#feed-copy").addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText($("#feed").value); $("#feed-note").textContent = "copied"; }
+      catch { $("#feed").select(); }
+    });
+
+    // Drag and drop: mouse drags after a few pixels, touch after a short press so swiping still scrolls.
+
+    let drag = null;
+    let lastDragEnd = 0;
+
+    boardEl.addEventListener("pointerdown", event => {
+      if (event.button !== 0 || drag || event.shiftKey || event.metaKey || event.ctrlKey) return;
+      const card = event.target.closest(".card");
+      if (!card || event.target.closest("button, a, input, textarea")) return;
+      drag = {
+        card, id: card.dataset.id, pointerId: event.pointerId, touch: event.pointerType !== "mouse",
+        x0: event.clientX, y0: event.clientY, x: event.clientX, y: event.clientY, active: false, timer: 0,
+      };
+      if (drag.touch) drag.timer = setTimeout(startDrag, 260);
+    });
+
+
+    document.addEventListener("pointermove", event => {
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      if (drag.active) return;
+      const moved = Math.hypot(drag.x - drag.x0, drag.y - drag.y0);
+      if (drag.touch && moved > 10) { clearTimeout(drag.timer); drag = null; }
+      else if (!drag.touch && moved > 5) startDrag();
+    });
+
+    document.addEventListener("pointerup", event => { if (drag?.pointerId === event.pointerId) finishDrag(false); });
+    document.addEventListener("pointercancel", event => { if (drag?.pointerId === event.pointerId) finishDrag(true); });
+    document.addEventListener("touchmove", event => { if (drag?.active) event.preventDefault(); }, {passive: false});
+    document.addEventListener("contextmenu", event => {
+      if (drag) { event.preventDefault(); return; }
+      const card = event.target.closest?.(".views .card");
+      if (!card || S.locked) return;
+      event.preventDefault();
+      cardMenu(card.dataset.id, {x: event.clientX, y: event.clientY});
+    });
+
+    function startDrag() {
+      const d = drag;
+      if (!d || d.active || !d.card.isConnected) return;
+      clearTimeout(d.timer);
+      const card = d.card;
+      const rect = card.getBoundingClientRect();
+      d.active = true;
+      d.origin = {list: card.parentNode, next: card.nextElementSibling};
+      d.offsetX = d.x - rect.left;
+      d.offsetY = d.y - rect.top;
+      d.liftX = d.x;
+      d.liftY = d.y;
+      d.placeholder = el("li", "placeholder");
+      d.placeholder.style.height = `${rect.height}px`;
+      card.before(d.placeholder);
+      card.style.width = `${rect.width}px`;
+      card.classList.add("dragging");
+      document.body.append(card);
+      root.classList.add("is-dragging");
+      window.getSelection()?.removeAllRanges();
+      closeMenu();
+      if (d.touch) navigator.vibrate?.(8);
+      tickDrag();
+    }
+
+    function tickDrag() {
+      const d = drag;
+      if (!d?.active) return;
+      d.card.style.transform = `translate3d(${d.x - d.offsetX}px, ${d.y - d.offsetY}px, 0)`;
+      autoScroll(d);
+      placePlaceholder(d);
+      d.raf = requestAnimationFrame(tickDrag);
+    }
+
+    const ramp = distance => Math.min(22, Math.max(3, distance / 2.5));
+
+    function autoScroll(d) {
+      const edge = 56;
+      const scroller = d.column?.querySelector(".col-scroll");
+      if (scroller) {
+        const r = scroller.getBoundingClientRect();
+        if (d.y < r.top + edge) scroller.scrollTop -= ramp(r.top + edge - d.y);
+        else if (d.y > r.bottom - edge) scroller.scrollTop += ramp(d.y - r.bottom + edge);
+      }
+      const r = boardEl.getBoundingClientRect();
+      if (!phone.matches) {
+        if (d.x < r.left + edge) boardEl.scrollLeft -= ramp(r.left + edge - d.x);
+        else if (d.x > r.right - edge) boardEl.scrollLeft += ramp(d.x - r.right + edge);
+        return;
+      }
+      // On a phone each column fills the screen: holding at an edge turns one column at a time.
+      const direction = d.x < r.left + 32 ? -1 : d.x > r.right - 32 ? 1 : 0;
+      const now = performance.now();
+      if (!direction) d.flipAt = 0;
+      else if (!d.flipAt) d.flipAt = now + 380;
+      else if (now >= d.flipAt) {
+        d.flipAt = now + 800;
+        const columns = $$(".col", boardEl);
+        const inset = parseFloat(getComputedStyle(boardEl).paddingLeft);
+        const offsets = columns.map(column => column.getBoundingClientRect().left - r.left - inset);
+        const current = offsets.reduce((best, offset, index) => Math.abs(offset) < Math.abs(offsets[best]) ? index : best, 0);
+        const target = Math.max(0, Math.min(columns.length - 1, current + direction));
+        boardEl.scrollBy({left: offsets[target], behavior: "smooth"});
+      }
+    }
+
+    function placePlaceholder(d) {
+      let best = null;
+      let distance = Infinity;
+      for (const column of $$(".col", boardEl)) {
+        const r = column.getBoundingClientRect();
+        const gap = d.x < r.left ? r.left - d.x : d.x > r.right ? d.x - r.right : 0;
+        if (gap < distance) { best = column; distance = gap; }
+      }
+      if (!best) return;
+      d.column = best;
+      const list = best.querySelector(".cards");
+      let before = null;
+      if (best.dataset.id === doneColumnId()) {
+        before = list.firstElementChild === d.placeholder ? d.placeholder.nextElementSibling : list.firstElementChild;
+      } else if (S.sort === "manual") {
+        for (const node of list.children) {
+          if (node === d.placeholder || node.classList.contains("is-hidden")) continue;
+          const r = node.getBoundingClientRect();
+          if (d.y < r.top + r.height / 2) { before = node; break; }
+        }
+      } else {
+        const moving = {...cardById(d.id), col: best.dataset.id};
+        const sorted = [...S.board.cards.filter(card => card.col === best.dataset.id && card.id !== d.id), moving].sort(compare(S.sort));
+        const next = sorted.slice(sorted.indexOf(moving) + 1).find(card => caches.board.get(card.id)?.node.parentNode === list);
+        before = next ? caches.board.get(next.id).node : null;
+      }
+      if (d.placeholder.parentNode !== list || d.placeholder.nextElementSibling !== before) list.insertBefore(d.placeholder, before);
+    }
+
+    function finishDrag(cancelled) {
+      const d = drag;
+      drag = null;
+      if (!d) return;
+      clearTimeout(d.timer);
+      if (!d.active) return;
+      cancelAnimationFrame(d.raf);
+      lastDragEnd = Date.now();
+      root.classList.remove("is-dragging");
+      if (cancelled && d.origin.list.isConnected) {
+        d.origin.list.insertBefore(d.placeholder, d.origin.next?.parentNode === d.origin.list ? d.origin.next : null);
+      }
+      const card = d.card;
+      const from = card.getBoundingClientRect();
+      card.classList.remove("dragging");
+      card.style.removeProperty("width");
+      card.style.removeProperty("transform");
+      d.placeholder.replaceWith(card);
+      const to = card.getBoundingClientRect();
+      card.animate([{transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)`}, {transform: "none"}],
+        {duration: 240, easing: "cubic-bezier(0.19, 1, 0.22, 1)"});
+      // On touch, lifting a card and letting go without moving is a long-press: show its actions.
+      const held = d.touch && !cancelled && Math.hypot(d.x - d.liftX, d.y - d.liftY) < 8;
+      if (!cancelled && !held) drop(d.id, card);
+      if (S.stale) render();
+      if (held) { cardMenu(d.id, card); return; }
+      if (phone.matches) card.closest(".col")?.scrollIntoView({behavior: "smooth", inline: "start", block: "nearest"});
+      card.focus({preventScroll: true});
+    }
+
+    function neighbour(node, direction) {
+      let next = node[direction];
+      while (next && !next.dataset?.id) next = next[direction];
+      return next ? cardById(next.dataset.id) : null;
+    }
+
+    function drop(id, node) {
+      const card = cardById(id);
+      if (!card) return;
+      const columnId = node.closest(".col").dataset.id;
+      const doneId = doneColumnId();
+      if (columnId === doneId) { if (card.col !== doneId) completeCard(card); return; }
+      const leaving = card.col === doneId ? {doneAt: null, from: null} : {};
+      if (S.sort !== "manual") {
+        if (columnId !== card.col) commit([put("card", {...card, ...leaving, col: columnId, order: topOrder(columnId, id), updated: Date.now()})], "move");
+        return;
+      }
+      const before = neighbour(node, "previousElementSibling");
+      const after = neighbour(node, "nextElementSibling");
+      const unchanged = columnId === card.col && (!before || before.order < card.order) && (!after || card.order < after.order);
+      if (unchanged) return;
+      if (before && after && !(after.order - before.order > 1e-6)) {
+        const ids = [...node.parentNode.children].map(child => child.dataset.id).filter(Boolean);
+        commit(ids.map((cardId, index) => put("card", {...cardById(cardId), ...(cardId === id ? leaving : {}), col: columnId, order: index + 1})), "move");
+        return;
+      }
+      const order = before && after ? (before.order + after.order) / 2 : before ? before.order + 1 : after ? after.order - 1 : 1;
+      commit([put("card", {...card, ...leaving, col: columnId, order, updated: Date.now()})], "move");
+    }
+
+    $(".views").addEventListener("click", event => {
+      const card = event.target.closest(".card");
+      if (!card) return;
+      if (event.target.closest("[data-action=check]")) { toggleComplete(card.dataset.id); return; }
+      if (event.metaKey || event.ctrlKey || event.shiftKey) { event.preventDefault(); selectCard(card, event.shiftKey); return; }
+      if (Date.now() - lastDragEnd > 350) { clearSelection(); openEditor(card.dataset.id); }
+    });
+
+    // Keyboard.
+
+    const currentCache = () => S.view === "board" ? caches.board : caches[S.view].cards;
+
+    function focusCard(id) {
+      const node = currentCache().get(id)?.node;
+      if (!node?.isConnected) return;
+      node.focus({preventScroll: true});
+      node.scrollIntoView({block: "nearest", inline: "nearest"});
+    }
+
+    function focusedColumn() {
+      const card = document.activeElement?.closest?.(".card");
+      if (S.view === "board" && card) return cardById(card.dataset.id)?.col;
+      if (S.view === "board" && phone.matches) {
+        const r = boardEl.getBoundingClientRect();
+        const visible = $$(".col", boardEl).find(column => Math.abs(column.getBoundingClientRect().left - r.left) < r.width / 2);
+        if (visible) return visible.dataset.id;
+      }
+      return firstOpenColumn();
+    }
+
+    let chord = null;
+
+    function cardKeys(event, node) {
+      const card = cardById(node.dataset.id);
+      if (!card) return;
+      const scope = S.view === "board" ? node.parentNode : $(`#view-${S.view}`);
+      const siblings = $$(".card", scope).filter(item => !item.classList.contains("is-hidden"));
+      const index = siblings.indexOf(node);
+      const columns = sortedColumns();
+      const columnIndex = columns.findIndex(column => column.id === card.col);
+      // Vim: h j k l walk like the arrows, H J K L carry the card like alt + arrows.
+      const vim = {h: "ArrowLeft", j: "ArrowDown", k: "ArrowUp", l: "ArrowRight"}[event.key.toLowerCase()];
+      const carry = Boolean(vim) && event.key !== event.key.toLowerCase();
+      const arrow = vim || event.key;
+      const altKey = event.altKey || carry;
+      const shiftKey = event.shiftKey && !carry;
+      const horizontal = {ArrowLeft: -1, ArrowRight: 1}[arrow];
+      const vertical = {ArrowUp: -1, ArrowDown: 1}[arrow];
+      const key = event.key.toLowerCase();
+      const targets = cardTargets(card.id);
+      const many = targets.length > 1;
+      // gg, dd and yy are typed twice in a row.
+      const twice = chord?.key === event.key && Date.now() - chord.at < 800;
+      chord = null;
+      if (["g", "d", "y"].includes(event.key) && !twice) {
+        event.preventDefault();
+        chord = {key: event.key, at: Date.now()};
+        return;
+      }
+
+      if (event.key === "g" || event.key === "G") {
+        event.preventDefault();
+        const target = event.key === "g" ? siblings[0] : siblings.at(-1);
+        target?.focus();
+        target?.scrollIntoView({block: "nearest"});
+      } else if (event.key === "y") {
+        event.preventDefault();
+        duplicateCard(card);
+      } else if (key === "o") {
+        event.preventDefault();
+        if (S.view === "board") openInlineAdd(card.col);
+        else openAdder(card.col);
+      } else if (event.key === "Enter" || event.key === " " || key === "e" || event.key === "i") {
+        event.preventDefault();
+        openEditor(card.id);
+      } else if (key === "." || event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+        event.preventDefault();
+        cardMenu(card.id, node);
+      } else if (key === "x") {
+        event.preventDefault();
+        if (many) bulkComplete(targets);
+        else toggleComplete(card.id);
+      } else if (key === "s") {
+        event.preventDefault();
+        const star = !targets.every(target => target.star);
+        bulkEdit(targets, {star}, "star");
+        focusCard(card.id);
+      } else if (/^[0-3]$/.test(event.key)) {
+        event.preventDefault();
+        const prio = Number(event.key);
+        bulkEdit(targets, {prio: !many && card.prio === prio ? null : prio}, "priority");
+        focusCard(card.id);
+      } else if (event.key === "Delete" || event.key === "Backspace" || event.key === "d") {
+        event.preventDefault();
+        const next = siblings.slice(index + 1).find(item => !S.selected.has(item.dataset.id)) || siblings[index - 1];
+        removeCards(targets, many ? `Deleted ${targets.length} cards` : `Deleted “${short(card.title)}”`);
+        clearSelection();
+        if (next) focusCard(next.dataset.id);
+      } else if (vertical && shiftKey && !altKey) {
+        event.preventDefault();
+        const next = siblings[index + vertical];
+        if (!S.selected.size) { S.selected.add(card.id); selectionAnchor = node; }
+        if (next) { S.selected.add(next.dataset.id); next.focus(); next.scrollIntoView({block: "nearest"}); }
+        paintSelection();
+      } else if (horizontal && altKey && S.view === "board") {
+        event.preventDefault();
+        const target = columns[columnIndex + horizontal];
+        if (target) { moveTo(card, target.id); focusCard(card.id); }
+      } else if (vertical && altKey && S.view === "board") {
+        event.preventDefault();
+        if (S.sort !== "manual") { toast("Switch to manual sort to reorder"); return; }
+        const other = siblings[index + vertical];
+        if (!other) return;
+        const beyond = siblings[index + vertical * 2];
+        const otherCard = cardById(other.dataset.id);
+        const beyondCard = beyond ? cardById(beyond.dataset.id) : null;
+        const order = beyondCard ? (otherCard.order + beyondCard.order) / 2 : otherCard.order + vertical;
+        commit([put("card", {...card, order, updated: Date.now()})], "move");
+        focusCard(card.id);
+      } else if (vertical) {
+        event.preventDefault();
+        siblings[index + vertical]?.focus();
+        siblings[index + vertical]?.scrollIntoView({block: "nearest"});
+      } else if (horizontal && S.view === "board") {
+        event.preventDefault();
+        for (let i = columnIndex + horizontal; i >= 0 && i < columns.length; i += horizontal) {
+          const list = columnViews.get(columns[i].id)?.list;
+          const cards = list ? $$(".card:not(.is-hidden)", list) : [];
+          if (cards.length) { focusCard(cards[Math.min(index, cards.length - 1)].dataset.id); break; }
+        }
+      }
+    }
+
+    document.addEventListener("keydown", event => {
+      if (drag?.active && event.key === "Escape") { event.preventDefault(); finishDrag(true); return; }
+      if (menu && event.key === "Escape") { event.preventDefault(); const anchor = menu.anchor; closeMenu(); anchor.focus?.(); return; }
+      if (menu && event.key.startsWith("Arrow")) { event.preventDefault(); menuArrow(event.key); return; }
+      if (S.selected.size && event.key === "Escape" && !$("dialog[open]")) { event.preventDefault(); clearSelection(); return; }
+      if (S.locked || !S.board || event.defaultPrevented) return;
+      const mod = event.metaKey || event.ctrlKey;
+      const typing = event.target.closest?.("input, textarea");
+      if (mod && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        if (palette.open) palette.close();
+        else openPalette();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === "z" && !event.shiftKey && !typing) { event.preventDefault(); undo(); return; }
+      if ($("dialog[open]") || typing || mod) return;
+      if (event.key === "/") { event.preventDefault(); openPalette(); return; }
+      if (event.key === "?") { event.preventDefault(); openDialog($("#help")); return; }
+      if (event.key === ":") { event.preventDefault(); openPalette(); return; }
+      const card = event.target.closest?.(".card");
+      if (card) { cardKeys(event, card); if (event.defaultPrevented) return; }
+      if (event.altKey) return;
+      if (!card && /^[hjklgG]$/.test(event.key)) {
+        const visible = $$(".card:not(.is-hidden)").filter(node => node.offsetParent && node.getClientRects().length);
+        const target = event.key === "G" ? visible.at(-1) : visible[0];
+        if (target) { event.preventDefault(); focusCard(target.dataset.id); return; }
+      }
+      const key = event.key.toLowerCase();
+      if (key === "n") { event.preventDefault(); openAdder(focusedColumn()); }
+      else if (key === "b") setView("board");
+      else if (key === "t") setView("today");
+      else if (key === "u") setView("upcoming");
+    });
+
+    // Chrome wiring.
+
+    for (const node of $$("[data-view]")) node.addEventListener("click", () => setView(node.dataset.view));
+    $("#sort-button").addEventListener("click", () => setSort(SORTS[(SORTS.indexOf(S.sort) + 1) % SORTS.length]));
+    $("#search-button").addEventListener("click", openPalette);
+    $("#search-tab").addEventListener("click", openPalette);
+    $("#fab").addEventListener("click", () => openAdder(focusedColumn()));
+    $("#more").addEventListener("click", event => moreMenu(event.currentTarget));
+
+    $("#add-col").addEventListener("click", () => {
+      const columns = sortedColumns();
+      const doneId = doneColumnId();
+      const doneIndex = columns.findIndex(column => column.id === doneId);
+      // New columns go before the done column, which stays last.
+      const order = doneIndex > 0 ? (columns[doneIndex - 1].order + columns[doneIndex].order) / 2 : (columns.at(-1)?.order ?? 0) + 1;
+      const column = {id: uid(), name: "new column", order, done: false, limit: null};
+      commit([put("column", column)], "add column");
+      columnViews.get(column.id)?.node.scrollIntoView({behavior: "smooth", inline: "nearest", block: "nearest"});
+      renameColumn(column.id);
+    });
+
+    boardEl.addEventListener("scroll", closeMenu, {passive: true});
+    document.addEventListener("pointerdown", event => {
+      if (menu && !menu.node.contains(event.target) && !menu.anchor.contains?.(event.target)) closeMenu();
+    });
+
+    function applyTheme(theme) {
+      root.dataset.theme = theme;
+      $("#theme").innerHTML = ICONS[theme];
+      $("#theme").setAttribute("aria-label", `Switch to ${theme === "dark" ? "light" : "dark"} mode`);
+      $('meta[name="theme-color"]').content = theme === "dark" ? "#000000" : "#fcfcfc";
+    }
+
+    function toggleTheme() {
+      const theme = root.dataset.theme === "dark" ? "light" : "dark";
+      saved.set("kanban-theme", theme);
+      applyTheme(theme);
+    }
+
+    $("#theme").addEventListener("click", toggleTheme);
+    applyTheme(root.dataset.theme === "light" ? "light" : "dark");
+
+    // Lock. The page knows only the PIN's length, so it checks with the server as soon as the last digit lands.
+
+    const pinLength = Number(document.body.dataset.pinLength) || 4;
+    const pinField = $("#pin-field");
+    const pinInput = $("#pin");
+    $("#pin-dots").replaceChildren(...Array.from({length: pinLength}, () => el("i", "pin-dot")));
+    let unlocking = false;
+
+    function paintPin() {
+      const length = pinInput.value.length;
+      $$(".pin-dot").forEach((dot, index) => {
+        dot.classList.toggle("is-on", index < length);
+        dot.classList.toggle("is-next", index === length);
+      });
+    }
+
+    pinInput.addEventListener("input", () => {
+      pinInput.value = pinInput.value.replace(/\D/g, "").slice(0, pinLength);
+      pinField.classList.remove("is-wrong");
+      $("#lock-note").classList.remove("is-error");
+      $("#lock-note").textContent = "enter PIN";
+      paintPin();
+      if (pinInput.value.length === pinLength) unlock(pinInput.value);
+    });
+    $("#unlock").addEventListener("submit", event => {
+      event.preventDefault();
+      if (pinInput.value) unlock(pinInput.value);
+    });
+
+    async function unlock(pin) {
+      if (unlocking) return;
+      unlocking = true;
+      pinField.classList.add("is-checking");
+      try {
+        const data = await request("/unlock", {pin});
+        pinField.classList.remove("is-checking");
+        pinField.classList.add("is-good");
+        S.locked = false;
+        if (data.board) adopt(data.board);
+        else await pull(true);
+        flush();
+      } catch (error) {
+        pinField.classList.remove("is-checking");
+        pinField.classList.add("is-wrong");
+        $("#lock-note").classList.add("is-error");
+        $("#lock-note").textContent = error.status === 403 ? "wrong PIN" : error.status ? error.message : "can't reach the board";
+        pinInput.value = "";
+        paintPin();
+        pinInput.focus();
+      } finally {
+        unlocking = false;
+      }
+    }
+
+    function showApp() {
+      S.locked = false;
+      $("#lock").hidden = true;
+      $("#app").hidden = false;
+      pinField.classList.remove("is-good", "is-checking", "is-wrong");
+    }
+
+    function showLock(message) {
+      S.locked = true;
+      S.board = null;
+      S.history = [];
+      saved.drop("kanban-cache");
+      for (const dialog of $$("dialog[open]")) dialog.close();
+      closeMenu();
+      hideToast();
+      $("#app").hidden = true;
+      $("#lock").hidden = false;
+      $("#lock-note").textContent = message || "enter PIN";
+      $("#lock-note").classList.toggle("is-error", Boolean(message));
+      pinInput.value = "";
+      paintPin();
+      pinInput.focus();
+    }
+
+    async function lockApp() {
+      await flush();
+      await request("/lock", {}).catch(() => {});
+      showLock();
+    }
+
+    // Keep in step with other devices: poll while visible, and save before the page goes away.
+
+    setInterval(() => {
+      if (document.visibilityState !== "visible" || !S.board || drag || S.inflight || S.locked) return;
+      pull(false).catch(() => setSync("offline"));
+      if (iso(new Date()) !== todayKey) render();
+    }, 15000);
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        if (S.board && !S.locked) { pull(false).catch(() => setSync("offline")); flush(); }
+      } else {
+        flushOnExit();
+      }
+    });
+    window.addEventListener("pagehide", flushOnExit);
+    window.addEventListener("online", () => { if (S.board) { pull(false).catch(() => {}); flush(); } });
+
+    async function connect() {
+      try {
+        await pull(true);
+        flush();
+      } catch {
+        if (S.board) setSync("offline");
+        else showLock("can't reach the board");
+        setTimeout(connect, 5000);
+      }
+    }
+
+    const cache = saved.get("kanban-cache", null);
+    if (cache?.board?.columns?.length) {
+      S.rev = cache.rev;
+      S.board = cache.board;
+      for (const op of S.pending) applyOp(S.board, op);
+      showApp();
+      render();
+    }
+    connect();
+
+    if ("serviceWorker" in navigator && location.pathname.startsWith("/kanban")) {
+      window.addEventListener("load", () => navigator.serviceWorker.register("/kanban/sw.js", {scope: "/kanban/"}).catch(() => {}));
+    }

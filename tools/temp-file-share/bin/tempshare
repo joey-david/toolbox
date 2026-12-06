@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+
+if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+  echo "Usage: tempshare <file>" >&2
+  exit 64
+fi
+
+file=$1
+upload_url=${TEMPSHARE_URL:-http://127.0.0.1:6084/upload}
+pin=${TEMPSHARE_PIN:?Set TEMPSHARE_PIN before uploading}
+file_name=$(basename "$file")
+encoded_name=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$file_name")
+
+curl --fail-with-body --location --progress-bar \
+  --header "X-Upload-Pin: $pin" \
+  --header "Content-Type: application/octet-stream" \
+  --data-binary "@$file" \
+  "${upload_url%/}/api/upload?filename=$encoded_name"
+printf '\n%s/\n' "${upload_url%/}"

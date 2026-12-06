@@ -1,0 +1,16 @@
+[Unit]
+Description=Temporary file share server
+
+[Service]
+Type=simple
+Environment=SHARE_STORAGE=%h/.local/share/temp-file-share
+Environment=SHARE_UPLOAD_PIN=change-me
+WorkingDirectory=%h/temp-file-share
+ExecStart=/usr/bin/python3 %h/temp-file-share/server.py --bind 127.0.0.1 --port 6084
+Restart=on-failure
+RestartSec=2
+MemoryHigh=384M
+MemoryMax=512M
+
+[Install]
+WantedBy=default.target

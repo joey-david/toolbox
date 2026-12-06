@@ -1,0 +1,9 @@
+[Unit]
+Description=Hourly audiobook feed rebuild (catches changes inside subfolders)
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=1h
+
+[Install]
+WantedBy=timers.target

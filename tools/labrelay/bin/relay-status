@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# shellcheck disable=SC1091
+source "$(cd "$(dirname "$0")" && pwd)/common.sh"
+
+[ "$#" -ge 1 ] || die "usage: relay-status JOB_ID [--field name]"
+
+job_id="$1"
+shift
+[ -d "$(job_dir "$job_id")" ] || die "unknown job: $job_id"
+
+field=""
+if [ "${1:-}" = "--field" ]; then
+  [ "$#" -eq 2 ] || die "usage: relay-status JOB_ID [--field name]"
+  field="$2"
+fi
+
+read_job_meta "$job_id"
+status="$(read_job_status "$job_id")"
+exit_code=""
+[ -f "$(job_dir "$job_id")/exit_code" ] && exit_code="$(cat "$(job_dir "$job_id")/exit_code")"
+
+case "$field" in
+  "")
+    printf 'job_id=%s\n' "$JOB_ID"
+    printf 'status=%s\n' "$status"
+    printf 'job_name=%s\n' "${JOB_NAME:-}"
+    printf 'project_slug=%s\n' "$PROJECT_SLUG"
+    printf 'created_at=%s\n' "$CREATED_AT"
+    printf 'image=%s\n' "$IMAGE"
+    printf 'results_max_mb=%s\n' "$RESULTS_MAX_MB"
+    printf 'keep_days=%s\n' "${KEEP_DAYS:-}"
+    if [ -n "$exit_code" ]; then
+      printf 'exit_code=%s\n' "$exit_code"
+    fi
+    if [ -n "${COMPLETED_AT_EPOCH:-}" ]; then
+      printf 'completed_at_epoch=%s\n' "$COMPLETED_AT_EPOCH"
+    fi
+    if [ -n "${EXPIRES_AT_EPOCH:-}" ]; then
+      printf 'expires_at_epoch=%s\n' "$EXPIRES_AT_EPOCH"
+    fi
+    ;;
+  job_id) printf '%s\n' "$JOB_ID" ;;
+  status) printf '%s\n' "$status" ;;
+  job_name) printf '%s\n' "${JOB_NAME:-}" ;;
+  project_slug) printf '%s\n' "$PROJECT_SLUG" ;;
+  created_at) printf '%s\n' "$CREATED_AT" ;;
+  image) printf '%s\n' "$IMAGE" ;;
+  results_max_mb) printf '%s\n' "$RESULTS_MAX_MB" ;;
+  keep_days) printf '%s\n' "${KEEP_DAYS:-}" ;;
+  completed_at_epoch) printf '%s\n' "${COMPLETED_AT_EPOCH:-}" ;;
+  expires_at_epoch) printf '%s\n' "${EXPIRES_AT_EPOCH:-}" ;;
+  exit_code) printf '%s\n' "$exit_code" ;;
+  *) die "unknown field: $field" ;;
+esac
+exit 0

@@ -1,0 +1,13 @@
+[Unit]
+Description=Android App Relay local VNC server
+After=android-relay-display.service
+Requires=android-relay-display.service
+
+[Service]
+ExecStart=/usr/bin/x11vnc -display :0 -clip 577x930+100+100 -forever -shared -localhost -nopw -rfbport 5900 -noxdamage -repeat
+SuccessExitStatus=2
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

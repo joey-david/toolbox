@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Temp File Share</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #090909;
+      --panel: #111;
+      --panel-hover: #171717;
+      --text: #eee;
+      --muted: #999;
+      --line: #2b2b2b;
+      --focus: #fff;
+      --danger: #efaaaa;
+    }
+    * { box-sizing: border-box; }
+    html, body { min-height: 100%; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    button, input { font: inherit; }
+    button, a { color: inherit; }
+    a { text-decoration: none; }
+    button { cursor: pointer; }
+    :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    .shell { width: min(100% - 2rem, 50rem); margin: 0 auto; padding: 2rem 0 4rem; }
+    header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4rem; }
+    .brand { font: 600 1.55rem Georgia, serif; letter-spacing: -.03em; }
+    .lock { display: grid; min-height: 65vh; place-items: center; }
+    .lock form { display: grid; width: min(100%, 22rem); gap: 1rem; }
+    h1 { margin: 0; font: 400 2.5rem Georgia, serif; letter-spacing: -.035em; }
+    .lede { margin: -.35rem 0 .5rem; color: var(--muted); line-height: 1.6; }
+    label span { display: block; margin-bottom: .45rem; color: var(--muted); font-size: .72rem; }
+    input[type="password"], input[type="search"] {
+      width: 100%; border: 1px solid var(--line); border-radius: .35rem;
+      background: var(--panel); color: var(--text);
+    }
+    input[type="password"] { padding: .8rem; }
+    .primary {
+      min-height: 2.75rem; border: 1px solid var(--text); border-radius: .35rem;
+      background: var(--text); color: var(--bg); font-weight: 700;
+    }
+    .feedback { min-height: 1.2rem; margin: 0; color: var(--danger); font-size: .72rem; }
+    .heading { display: flex; align-items: end; justify-content: space-between; gap: 2rem; margin-bottom: 2rem; }
+    .heading p { margin: .4rem 0 0; color: var(--muted); }
+    .picker {
+      overflow: hidden; margin-bottom: 1.25rem; border: 1px dashed #444; border-radius: .5rem;
+      background: var(--panel); transition: border-color .15s, background .15s;
+    }
+    .picker:hover, .picker.dragging { border-color: #aaa; background: var(--panel-hover); }
+    .picker:focus-within { outline: 2px solid var(--focus); outline-offset: 3px; }
+    .picker-target { position: relative; display: grid; min-height: 9rem; place-items: center; text-align: center; }
+    .picker.has-transfers .picker-target { min-height: 6rem; border-bottom: 1px solid var(--line); }
+    .picker-target input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+    .picker strong { display: block; margin-bottom: .45rem; font-size: .86rem; }
+    .picker small { color: var(--muted); font-size: .68rem; }
+    .transfers { display: grid; margin: 0; padding: 0 .75rem; list-style: none; text-align: left; }
+    .transfer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .45rem 1rem; padding: .75rem 0; }
+    .transfer + .transfer { border-top: 1px solid var(--line); }
+    .transfer-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .transfer-meta { color: var(--muted); font-size: .67rem; }
+    .transfer.error .transfer-meta { color: var(--danger); }
+    progress { grid-column: 1 / -1; width: 100%; height: .22rem; border: 0; accent-color: #ddd; }
+    .toolbar { margin: 2.5rem 0 1.25rem; }
+    .search {
+      position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
+      border: 1px solid var(--line); border-radius: .35rem; background: var(--panel);
+    }
+    .search:focus-within { outline: 2px solid var(--focus); outline-offset: 3px; }
+    .search input { min-width: 0; padding: .72rem .8rem .72rem 2.3rem; border: 0; background: transparent; }
+    .search input:focus-visible, .search select:focus-visible { outline: 0; }
+    .search::before { content: "⌕"; position: absolute; top: .64rem; left: .8rem; color: var(--muted); }
+    .extension-filter {
+      max-width: 8rem; border: 0; border-left: 1px solid var(--line); border-radius: 0;
+      background: var(--panel); color: var(--muted); padding: .72rem .55rem;
+    }
+    .search .count {
+      display: grid; margin: 0; padding: 0 .8rem; place-items: center; border-left: 1px solid var(--line);
+      color: var(--muted); font-size: .7rem; white-space: nowrap;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .8rem; }
+    .card { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: .45rem; background: var(--panel); }
+    .preview { display: grid; height: 10rem; place-items: center; overflow: hidden; background: #0d0d0d; }
+    .preview:focus-visible { outline-offset: -3px; }
+    .preview img, .preview video { width: 100%; height: 100%; object-fit: cover; }
+    .card.video .preview::after {
+      content: "▶"; position: absolute; display: grid; width: 2rem; height: 2rem; place-items: center;
+      border: 1px solid #aaa; border-radius: 50%; background: #0009; color: #eee; font-size: .65rem;
+    }
+    .card.video .preview { position: relative; }
+    .file-mark { color: #777; font-size: 1.1rem; letter-spacing: .08em; }
+    .card-body {
+      position: absolute; right: .35rem; bottom: .35rem; left: .35rem; z-index: 2;
+      display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .55rem;
+      min-height: 2.15rem; padding: .38rem .5rem; border: 1px solid #ffffff18; border-radius: .32rem;
+      background: #080808b8; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      pointer-events: none;
+    }
+    .name { overflow: hidden; font-size: .68rem; white-space: nowrap; text-overflow: ellipsis; }
+    .meta { display: grid; gap: .08rem; color: var(--muted); font-size: .54rem; line-height: 1.15; text-align: right; white-space: nowrap; }
+    .actions {
+      position: absolute; right: 0; bottom: calc(100% + .35rem); display: flex; gap: .7rem;
+      padding: .38rem .5rem; border: 1px solid #ffffff18; border-radius: .3rem;
+      background: #080808c7; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+      opacity: 0; transform: translateY(.2rem); transition: opacity .15s, transform .15s; pointer-events: none;
+    }
+    .card:hover .actions, .card:focus-within .actions { opacity: 1; transform: none; pointer-events: auto; }
+    .actions a { color: var(--muted); font-size: .6rem; text-decoration: underline; text-underline-offset: 3px; }
+    .actions a:hover { color: var(--text); }
+    .empty { padding: 4rem 1rem; border-top: 1px solid var(--line); color: var(--muted); text-align: center; }
+    @media (max-width: 36rem) {
+      .shell { width: min(100% - 1.5rem, 50rem); padding-top: 1.25rem; }
+      header { margin-bottom: 3rem; }
+      h1 { font-size: 2rem; }
+      .heading { align-items: start; flex-direction: column; gap: .5rem; }
+      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .preview { height: 8rem; }
+      .extension-filter { max-width: 6.5rem; }
+      .search .count { padding: 0 .55rem; }
+    }
+    @media (hover: none) {
+      .actions { opacity: 1; transform: none; pointer-events: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <a class="brand" href="/">share</a>
+    </header>
+
+    <main>
+      <section class="lock" id="lock">
+        <form id="unlock-form" data-testid="unlock-form">
+          <h1>Your files</h1>
+          <p class="lede">Enter the PIN to view and upload files.</p>
+          <label for="pin"><span>PIN</span><input id="pin" data-testid="pin-input" type="password" inputmode="numeric" autocomplete="off" required autofocus></label>
+          <button class="primary" type="submit">Unlock</button>
+          <p class="feedback" id="unlock-error" role="alert"></p>
+        </form>
+      </section>
+
+      <section id="library" hidden>
+        <div class="heading">
+          <div><h1>Files</h1><p>Choose files or drop them below. Upload starts at once.</p></div>
+        </div>
+
+        <div class="picker" id="picker">
+          <label class="picker-target">
+            <input id="file-input" data-testid="file-picker" type="file" multiple aria-label="Choose files to upload">
+            <span><strong>Choose files</strong><small>or drop them here</small></span>
+          </label>
+          <ol class="transfers" id="transfers" data-testid="transfer-list" aria-live="polite" hidden></ol>
+        </div>
+
+        <p class="feedback" id="upload-summary" role="alert"></p>
+
+        <div class="toolbar">
+          <div class="search">
+            <label for="search" hidden>Search files</label>
+            <input id="search" type="search" placeholder="Search files" aria-label="Search files">
+            <label for="extension" hidden>File extension</label>
+            <select class="extension-filter" id="extension" data-testid="extension-filter">
+              <option value="">All types</option>
+            </select>
+            <span class="count" id="count" aria-live="polite"></span>
+          </div>
+        </div>
+
+        <div class="grid" id="items" data-testid="file-grid"></div>
+        <p class="empty" id="empty" hidden>No files yet.</p>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const base = "/upload";
+    const state = {items: [], query: "", extension: "", pin: ""};
+    const $ = selector => document.querySelector(selector);
+    const bytes = value => value < 1024 ? `${value} B` : value < 1048576 ? `${(value / 1024).toFixed(1)} KB` : value < 1073741824 ? `${(value / 1048576).toFixed(1)} MB` : `${(value / 1073741824).toFixed(1)} GB`;
+    const fileUrl = (path, id) => `${base}${path}?id=${encodeURIComponent(id)}`;
+    const extensionOf = name => {
+      const dot = name.lastIndexOf(".");
+      return dot > 0 && dot < name.length - 1 ? name.slice(dot).toLowerCase() : "";
+    };
+
+    async function json(response) {
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(body.error || `Request failed (${response.status})`);
+      return body;
+    }
+
+    async function loadItems() {
+      const data = await fetch(`${base}/api/files`, {cache: "no-store"}).then(json);
+      state.items = data.items;
+      const extensions = [...new Set(state.items.map(item => extensionOf(item.name) || "__none__"))].sort();
+      const options = extensions.map(extension => {
+        const option = document.createElement("option");
+        option.value = extension;
+        option.textContent = extension === "__none__" ? "No extension" : extension;
+        return option;
+      });
+      const allTypes = document.createElement("option");
+      allTypes.value = "";
+      allTypes.textContent = "All types";
+      $("#extension").replaceChildren(allTypes, ...options);
+      if (!extensions.includes(state.extension)) state.extension = "";
+      $("#extension").value = state.extension;
+      render();
+    }
+
+    function render() {
+      const query = state.query.trim().toLowerCase();
+      const items = state.items.filter(item => {
+        const extension = extensionOf(item.name) || "__none__";
+        return (!query || `${item.name} ${item.type}`.toLowerCase().includes(query))
+          && (!state.extension || extension === state.extension);
+      });
+      const cards = items.map(item => {
+        const card = document.createElement("article");
+        const preview = document.createElement("a");
+        const body = document.createElement("div");
+        const name = document.createElement("div");
+        const meta = document.createElement("div");
+        const size = document.createElement("span");
+        const date = document.createElement("time");
+        const actions = document.createElement("div");
+        const open = document.createElement("a");
+        const download = document.createElement("a");
+        card.className = "card";
+        preview.className = "preview";
+        preview.href = fileUrl("/api/view", item.id);
+        preview.target = "_blank";
+        preview.rel = "noopener";
+        if (item.media === "image") {
+          const image = document.createElement("img");
+          image.src = preview.href;
+          image.alt = "";
+          image.loading = "lazy";
+          preview.append(image);
+        } else if (item.media === "video") {
+          const image = document.createElement("img");
+          const fallback = document.createElement("span");
+          card.classList.add("video");
+          image.src = `${fileUrl("/api/thumb", item.id)}&v=${encodeURIComponent(item.modified)}`;
+          image.alt = "";
+          image.loading = "lazy";
+          fallback.className = "file-mark";
+          fallback.textContent = "VIDEO";
+          image.addEventListener("error", () => preview.replaceChildren(fallback), {once: true});
+          preview.append(image);
+        } else {
+          const mark = document.createElement("span");
+          mark.className = "file-mark";
+          mark.textContent = item.name.includes(".") ? item.name.split(".").pop().slice(0, 8).toUpperCase() : "FILE";
+          preview.append(mark);
+        }
+        body.className = "card-body";
+        name.className = "name";
+        name.title = item.name;
+        name.textContent = item.name;
+        meta.className = "meta";
+        size.textContent = bytes(item.size);
+        date.dateTime = new Date(item.modified * 1000).toISOString();
+        date.textContent = new Date(item.modified * 1000).toLocaleDateString(undefined, {year: "2-digit", month: "short", day: "numeric"});
+        meta.append(size, date);
+        actions.className = "actions";
+        open.href = preview.href;
+        open.target = "_blank";
+        open.rel = "noopener";
+        open.textContent = "Open";
+        open.setAttribute("aria-label", `Open ${item.name}`);
+        download.href = fileUrl("/api/download", item.id);
+        download.textContent = "DL";
+        download.setAttribute("aria-label", `Download ${item.name}`);
+        actions.append(open, download);
+        body.append(name, meta, actions);
+        card.append(preview, body);
+        return card;
+      });
+      $("#items").replaceChildren(...cards);
+      $("#empty").hidden = items.length !== 0;
+      $("#count").textContent = `${items.length} of ${state.items.length}`;
+    }
+
+    function transferRow(file) {
+      const row = document.createElement("li");
+      const name = document.createElement("span");
+      const meta = document.createElement("span");
+      const progress = document.createElement("progress");
+      row.className = "transfer";
+      name.className = "transfer-name";
+      name.textContent = file.name;
+      meta.className = "transfer-meta";
+      meta.textContent = "Waiting";
+      progress.max = file.size || 1;
+      progress.value = 0;
+      row.append(name, meta, progress);
+      $("#transfers").append(row);
+      return {row, meta, progress};
+    }
+
+    function uploadOne(file, view) {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        const started = performance.now();
+        xhr.open("POST", `${base}/api/upload?filename=${encodeURIComponent(file.name)}`);
+        xhr.setRequestHeader("X-Upload-Pin", state.pin);
+        xhr.setRequestHeader("Content-Type", "application/octet-stream");
+        xhr.upload.addEventListener("progress", event => {
+          const elapsed = Math.max((performance.now() - started) / 1000, .001);
+          const speed = event.loaded / elapsed;
+          const eta = speed ? Math.max(0, (event.total - event.loaded) / speed) : 0;
+          view.progress.value = event.loaded;
+          view.meta.textContent = `${Math.round(event.loaded / event.total * 100)}% · ${bytes(speed)}/s · ${Math.ceil(eta)}s left`;
+        });
+        xhr.addEventListener("load", () => {
+          let body = {};
+          try { body = JSON.parse(xhr.responseText || "{}"); } catch (_) {}
+          if (xhr.status >= 200 && xhr.status < 300) {
+            view.progress.value = file.size || 1;
+            const savedName = body.filename || file.name;
+            view.meta.textContent = savedName === file.name ? "Uploaded" : `Uploaded as ${savedName}`;
+            resolve();
+          } else {
+            reject(new Error(body.error || `Upload failed (${xhr.status})`));
+          }
+        });
+        xhr.addEventListener("error", () => reject(new Error("Connection lost. The file was not saved.")));
+        xhr.addEventListener("abort", () => reject(new Error("Upload cancelled. The file was not saved.")));
+        xhr.send(file);
+      });
+    }
+
+    async function uploadFiles(fileList) {
+      const files = [...fileList];
+      if (!files.length) return;
+      $("#transfers").replaceChildren();
+      $("#transfers").hidden = false;
+      $("#picker").classList.add("has-transfers");
+      $("#upload-summary").textContent = "";
+      const failures = [];
+      for (const file of files) {
+        const view = transferRow(file);
+        try {
+          await uploadOne(file, view);
+        } catch (error) {
+          view.row.classList.add("error");
+          view.meta.textContent = error.message;
+          failures.push(`${file.name}: ${error.message}`);
+        }
+      }
+      $("#file-input").value = "";
+      await loadItems();
+      if (failures.length) $("#upload-summary").textContent = failures.join(" · ");
+    }
+
+    $("#unlock-form").addEventListener("submit", async event => {
+      event.preventDefault();
+      const button = event.currentTarget.querySelector("button");
+      const pin = $("#pin").value;
+      button.disabled = true;
+      $("#unlock-error").textContent = "Checking…";
+      try {
+        await fetch(`${base}/api/unlock`, {
+          method: "POST",
+          headers: {"Content-Type": "application/x-www-form-urlencoded"},
+          body: new URLSearchParams({pin})
+        }).then(json);
+        await loadItems();
+        state.pin = pin;
+        $("#lock").hidden = true;
+        $("#library").hidden = false;
+        $("#file-input").focus();
+      } catch (error) {
+        $("#unlock-error").textContent = error.message;
+        $("#pin").select();
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    const beginUpload = files => uploadFiles(files).catch(error => { $("#upload-summary").textContent = error.message; });
+    $("#file-input").addEventListener("change", event => beginUpload(event.target.files));
+    $("#search").addEventListener("input", event => { state.query = event.target.value; render(); });
+    $("#extension").addEventListener("change", event => { state.extension = event.target.value; render(); });
+    for (const name of ["dragenter", "dragover"]) {
+      $("#picker").addEventListener(name, event => { event.preventDefault(); $("#picker").classList.add("dragging"); });
+    }
+    for (const name of ["dragleave", "drop"]) {
+      $("#picker").addEventListener(name, event => { event.preventDefault(); $("#picker").classList.remove("dragging"); });
+    }
+    $("#picker").addEventListener("drop", event => beginUpload(event.dataTransfer.files));
+  </script>
+</body>
+</html>

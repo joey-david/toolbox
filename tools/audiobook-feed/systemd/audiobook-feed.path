@@ -1,0 +1,9 @@
+[Unit]
+Description=Rebuild the audiobook feed when ~/audiobooks changes
+
+[Path]
+PathChanged=%h/audiobooks
+Unit=audiobook-feed.service
+
+[Install]
+WantedBy=default.target

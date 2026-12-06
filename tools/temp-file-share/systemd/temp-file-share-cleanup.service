@@ -1,0 +1,8 @@
+[Unit]
+Description=Remove expired temporary share files
+
+[Service]
+Type=oneshot
+Environment=SHARE_STORAGE=%h/.local/share/temp-file-share
+WorkingDirectory=%h/temp-file-share
+ExecStart=/usr/bin/python3 %h/temp-file-share/server.py --cleanup

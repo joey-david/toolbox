@@ -1,0 +1,34 @@
+[project]
+name = "bassline"
+version = "0.1.0"
+description = "Isolate the bass line from a song and transcribe it to tab + notation"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "audio-separator>=0.48.0",
+    "audioread>=3.1.0",
+    "beat-this>=1.1.0",
+    "librosa>=1.0.1",
+    "mido>=1.3.3",
+    "numpy>=2.5.4",
+    "onnxruntime>=1.31.1",
+    "pyguitarpro>=0.11",
+    "scipy>=1.18.1",
+    "soundfile>=0.14.0",
+    "torch>=2.15.0",
+    "torchaudio>=2.11.1",
+    "torchcrepe>=0.0.24",
+]
+
+[project.scripts]
+bassline = "bassline.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "tinysoundfont>=0.3.7",
+]

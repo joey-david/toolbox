@@ -1,0 +1,13 @@
+[Unit]
+Description=Register Immich uploads with the photo archive
+After=network.target
+
+[Service]
+Type=oneshot
+Environment=CLOUD_APP_DIR=%h/services/cloud
+Environment=ARCHIVE_DIR=%h/archive/photos
+Environment=ARCHIVE_OWNER=default
+WorkingDirectory=%h/services/cloud
+ExecStart=/usr/bin/python3 %h/archive-immich-sync/sync.py
+Nice=10
+IOSchedulingClass=idle

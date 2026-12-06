@@ -1,0 +1,20 @@
+[Unit]
+Description=Voice commands for the room lights (audio stays in memory; the recognizer only runs while someone talks)
+After=lights.service
+Wants=lights.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/apps/lights
+# --debug logs each phrase's length and the recognizer's verdict (command words only, never audio).
+ExecStart=%h/apps/lights/lightsd voice --debug
+Restart=on-failure
+RestartSec=5
+Environment=GOMAXPROCS=1 GOMEMLIMIT=8MiB VOICE_IDLE=600
+Nice=10
+# the gate needs ~10 MB; the on-demand recognizer (two small Vosk models + CAM++) the rest
+MemoryHigh=400M
+MemoryMax=500M
+
+[Install]
+WantedBy=default.target

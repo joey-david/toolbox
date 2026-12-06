@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Android App Relay</title>
+<style>
+  * { box-sizing: border-box; }
+  :root { color-scheme: dark; --bg: #101010; --text: #f0f0f0; --muted: #aaa; --border: #303030; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font: 14px system-ui, -apple-system, sans-serif; }
+  body { height: 100dvh; overflow: hidden; }
+  progress {
+    position: absolute; z-index: 2; top: 0; left: 0; margin: 0;
+    width: 100%; height: 2px; border: 0; appearance: none; pointer-events: none;
+    background: #242424; transition: opacity .2s;
+  }
+  progress::-webkit-progress-bar { background: #242424; }
+  progress::-webkit-progress-value { background: #eee; }
+  progress::-moz-progress-bar { background: #eee; }
+  main.ready progress { opacity: 0; }
+  @media (prefers-reduced-motion: reduce) { progress { transition: none; } }
+  .viewer-actions {
+    position: absolute; z-index: 1; display: flex; gap: .25rem;
+    top: max(.5rem, env(safe-area-inset-top)); right: max(.5rem, env(safe-area-inset-right));
+  }
+  button { display: grid; place-items: center; padding: 0; width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--text); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  button svg {
+    width: 36px; height: 36px; padding: 9px; border-radius: 50%;
+    background: linear-gradient(160deg, #ffffff38, #ffffff0a 55%, #ffffff14);
+    -webkit-backdrop-filter: blur(10px) saturate(1.8); backdrop-filter: blur(10px) saturate(1.8);
+    box-shadow: inset 0 1px 0 #ffffff70, inset 0 -1px 0 #ffffff1f, inset 0 0 0 1px #ffffff2e, 0 4px 14px #0000004d;
+    transition: transform .15s, background-color .15s;
+  }
+  button:hover svg { background-color: #ffffff1a; }
+  button:active svg { transform: scale(.92); }
+  button:disabled { cursor: wait; opacity: .5; }
+  button:focus-visible { outline: none; }
+  button:focus-visible svg { box-shadow: inset 0 1px 0 #ffffff70, 0 0 0 2px #eee; }
+  @media (prefers-reduced-motion: reduce) { button svg { transition: none; } button:active svg { transform: none; } }
+  main { position: relative; height: 100%; background: #000; }
+  .placeholder { height: 100%; display: grid; place-content: center; justify-items: center; gap: .75rem; text-align: center; padding: 1.5rem; }
+  .placeholder p { margin: 0; color: var(--muted); }
+  main.ready .placeholder { display: none; }
+  iframe { position: absolute; inset: 0; visibility: hidden; display: block; width: 100%; height: 100%; border: 0; background: #000; }
+  main.ready iframe { visibility: visible; }
+</style>
+<main id="viewer">
+  <div class="viewer-actions" role="group" aria-label="Session controls">
+    <form method="post" action="/logout">
+      <button type="submit" aria-label="Log out" title="Log out">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10 17l5-5-5-5m5 5H3m10-8h6a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6"/>
+        </svg>
+      </button>
+    </form>
+  </div>
+  <div class="placeholder">
+    <p role="status" aria-live="polite">Restoring Android</p>
+  </div>
+  <progress max="100" value="0" aria-label="Estimated session startup"></progress>
+</main>
+<script>
+  const logoutForm = document.querySelector('form[action="/logout"]');
+  const status = document.querySelector('.placeholder [role="status"]');
+  const progress = document.querySelector('progress');
+  const viewer = document.querySelector('#viewer');
+  const timing = { save: 5.4, android: 12.0, app: 13.6, total: 15, viewer: 2 };
+  const client = sessionStorage.getItem('android-relay-client') ||
+    (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
+  sessionStorage.setItem('android-relay-client', client);
+
+  let polling = false;
+  let ready = false;
+  let failed = false;
+  let lastPoll = 0;
+  let phase = 'restoring';
+  let elapsed = 0;
+  let observedAt = performance.now();
+  let phaseStarted = observedAt;
+  let sawStartup = false;
+  let warmConnect = false;
+  let loggingOut = false;
+
+  function setStatus(message) {
+    if (status.textContent !== message) status.textContent = message;
+  }
+
+  function drawProgress() {
+    if (document.hidden || failed) return;
+    if (ready) {
+      progress.value = 100;
+      progress.setAttribute('aria-valuetext', 'Ready, 100 percent');
+      setStatus('Ready');
+      return;
+    }
+    const seconds = elapsed + (performance.now() - observedAt) / 1000;
+    const androidEnd = timing.android / timing.total * 100;
+    const appEnd = timing.app / timing.total * 100;
+    let value = seconds / timing.total * 100;
+    let message = 'Restoring Android';
+    if (phase === 'saving') {
+      value = Math.min(18, (performance.now() - phaseStarted) / 1000 / timing.save * 20);
+      message = 'Saving session';
+    } else if (phase === 'opening') {
+      value = Math.max(androidEnd, Math.min(appEnd, value));
+      message = 'Opening app';
+    } else if (phase === 'connecting') {
+      const portion = Math.min(1, (performance.now() - phaseStarted) / 1000 / timing.viewer);
+      value = warmConnect ? portion * 95 : appEnd + portion * (97 - appEnd);
+      message = 'Connecting viewer';
+    } else {
+      value = Math.min(androidEnd, value);
+      if (seconds > timing.android * 2) message = 'Starting Android - slower start';
+    }
+    progress.value = Math.max(progress.value, Math.min(98, value));
+    progress.setAttribute('aria-valuetext', `${message}, approximately ${Math.round(progress.value)} percent`);
+    progress.hidden = false;
+    setStatus(message);
+  }
+
+  function setPhase(next, seconds = 0) {
+    if (phase !== next) phaseStarted = performance.now();
+    phase = next;
+    elapsed = seconds;
+    observedAt = performance.now();
+    failed = false;
+    drawProgress();
+  }
+
+  function reportError(error) {
+    failed = true;
+    progress.hidden = true;
+    setStatus(error.message || 'Connection lost. Retrying...');
+  }
+
+  function attachViewer() {
+    if (document.querySelector('iframe')) return;
+    const emulator = document.createElement('iframe');
+    emulator.title = 'Android emulator';
+    emulator.addEventListener('load', () => {
+      const root = emulator.contentDocument?.documentElement;
+      if (!root) return;
+      function updateConnection() {
+        if (!viewer.contains(emulator) || document.hidden) return;
+        const connected = root.classList.contains('noVNC_connected');
+        if (ready && !connected) {
+          progress.value = 0;
+          warmConnect = true;
+        }
+        ready = connected;
+        viewer.classList.toggle('ready', connected);
+        if (connected) {
+          failed = false;
+          phase = 'ready';
+          drawProgress();
+        } else if (phase !== 'connecting') {
+          setPhase('connecting');
+        }
+      }
+      new MutationObserver(updateConnection).observe(root, { attributes: true, attributeFilter: ['class'] });
+      updateConnection();
+    });
+    emulator.src = '/vnc.html?autoconnect=true&reconnect=true&resize=scale&path=websockify';
+    viewer.append(emulator);
+  }
+
+  async function keepAlive() {
+    if (loggingOut || document.hidden || polling || Date.now() - lastPoll < (ready ? 15000 : 1500)) return;
+    polling = true;
+    lastPoll = Date.now();
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15000);
+    try {
+      const presence = await fetch('/presence', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ client, state: 'active' }),
+        keepalive: true,
+        signal: controller.signal,
+      });
+      if (!presence.ok || presence.redirected) {
+        window.location.replace('/login');
+        return;
+      }
+      const response = await fetch('/status', { signal: controller.signal });
+      if (!response.ok || response.redirected) {
+        window.location.replace('/login');
+        return;
+      }
+      const state = await response.json();
+      if (loggingOut || document.hidden) return;
+      if (state.phase === 'failed') throw new Error('Startup failed. Log out and back in.');
+      if (state.status === 'active') {
+        if (!ready && phase !== 'connecting') {
+          warmConnect = !sawStartup;
+          if (warmConnect) progress.value = 0;
+          setPhase('connecting');
+        }
+        attachViewer();
+      } else {
+        sawStartup = true;
+        if (ready) progress.value = 0;
+        ready = false;
+        viewer.classList.remove('ready');
+        document.querySelector('iframe')?.remove();
+        setPhase(state.phase === 'saving' ? 'saving' : state.phase === 'opening' ? 'opening' : 'restoring', state.elapsed);
+      }
+    } finally {
+      window.clearTimeout(timeout);
+      polling = false;
+    }
+  }
+
+  logoutForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (loggingOut) return;
+    loggingOut = true;
+    for (const button of document.querySelectorAll('.viewer-actions button')) button.disabled = true;
+    ready = failed = false;
+    viewer.classList.remove('ready');
+    document.querySelector('iframe')?.remove();
+    progress.hidden = true;
+    setStatus('Logging out');
+    try {
+      const response = await fetch(logoutForm.action, { method: 'POST', headers: { Accept: 'application/json' } });
+      if (!response.ok && response.status !== 401) throw new Error();
+      window.location.replace('/login');
+    } catch {
+      logoutForm.submit();
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (loggingOut) return;
+    if (document.hidden) {
+      navigator.sendBeacon('/presence', new URLSearchParams({ client, state: 'closed' }));
+      document.querySelector('iframe')?.remove();
+      viewer.classList.remove('ready');
+    } else {
+      ready = false;
+      progress.value = 0;
+      lastPoll = 0;
+      sawStartup = false;
+      warmConnect = false;
+      setPhase('restoring');
+      keepAlive().catch(reportError);
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    if (!loggingOut) navigator.sendBeacon('/presence', new URLSearchParams({ client, state: 'closed' }));
+  });
+  drawProgress();
+  keepAlive().catch(reportError);
+  window.setInterval(() => {
+    drawProgress();
+    keepAlive().catch(reportError);
+  }, 250);
+</script>
+</html>

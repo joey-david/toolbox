@@ -1,0 +1,459 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.11,<3.14"
+# dependencies = ["textual>=1.0", "mlx-lm==0.31.3"]
+# ///
+"""humanize — minimal-edit rewrite of AI-sounding text, run locally on Apple Silicon.
+
+TUI:   humanize                 (left: input, right: output)
+Pipe:  pbpaste | humanize | pbcopy      (per-chunk report on stderr)
+
+Text is split into sentence chunks of <= 70 words. Each chunk is scored with
+its perplexity under the rewriter model (mean nats/token; low = machine-like).
+Chunks that already pass are left untouched; the rest are rewritten and
+re-scored, retrying until they pass or tries run out. The default threshold
+(2.47) flags 5% of human-written 70-word chunks (BBC news + exam passages) and
+57% of ChatGPT-style chunks; Binoculars was tried and separated worse.
+
+Env: HUMANIZE_MODEL (mlx rewriter + judge), HUMANIZE_THRESHOLD (2.47),
+     HUMANIZE_CHUNK_WORDS (70), HUMANIZE_TRIES (5)
+"""
+from __future__ import annotations
+
+import difflib
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+
+os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
+MODEL_ID = os.environ.get("HUMANIZE_MODEL", "mlx-community/Qwen3-4B-Instruct-2507-4bit")
+THRESHOLD = float(os.environ.get("HUMANIZE_THRESHOLD", "2.47"))  # pass if perplexity score >= this
+CHUNK_WORDS = int(os.environ.get("HUMANIZE_CHUNK_WORDS", "70"))
+TRIES = int(os.environ.get("HUMANIZE_TRIES", "5"))
+TEMPS = [0.6, 0.75, 0.9, 1.0, 1.1]
+
+SYSTEM = """You lightly edit AI-generated text so it reads as if a person wrote it. Change as little as possible.
+
+Keep: the meaning, every fact, name and number, the order of ideas, paragraph breaks, Markdown and line breaks, and roughly the same length. Leave sentences that already sound human untouched.
+
+Change only what sounds machine-written:
+- Em dashes: replace with a comma, period, colon or parentheses.
+- Filler openers and closers: "In today's fast-paced world", "It's worth noting that", "Moreover,", "Furthermore,", "Additionally,", "Overall,", "Ultimately,", "In conclusion,", "In summary,".
+- Stock words: delve, tapestry, crucial, pivotal, seamless, robust, leverage, foster, landscape, realm, navigate, testament, underscore, showcase, multifaceted, vibrant, intricate, elevate, empower, embark, boast, nuanced, holistic, paramount. Use a plain word instead.
+- Set phrases like "not just X, but Y", "It's not X, it's Y", "whether you're X or Y", and lists of three that exist only for rhythm.
+- Uniform rhythm: now and then merge two short sentences or split a long one. Use contractions where they're natural.
+
+Don't add facts, opinions, jokes, slang, typos, emoji, a preamble or a note. Output only the edited text."""
+
+_QUOTES = str.maketrans({"“": '"', "”": '"', "‘": "'", "’": "'", "…": "..."})
+
+
+def cleanup(s: str) -> str:
+    """Deterministic pass for typographic tells the model may leave behind."""
+    s = s.translate(_QUOTES)
+    return re.sub(r"[ \t]*—[ \t]*", " - ", s)  # em dash
+
+
+def change_pct(a: str, b: str) -> float:
+    aw, bw = a.split(), b.split()
+    if not aw:
+        return 0.0
+    sm = difflib.SequenceMatcher(None, aw, bw, autojunk=False)
+    changed = sum(max(i2 - i1, j2 - j1) for op, i1, i2, j1, j2 in sm.get_opcodes() if op != "equal")
+    return 100.0 * changed / len(aw)
+
+
+# ---------------------------------------------------------------- chunking
+
+_ABBR = {"e.g.", "i.e.", "etc.", "vs.", "mr.", "mrs.", "ms.", "dr.", "prof.", "st.", "jr.", "sr.",
+         "fig.", "no.", "approx.", "inc.", "ltd.", "co.", "al.", "cf.", "ca."}
+_END = re.compile(r"[.!?…]+[\"'”’)\]]*(?=\s|$)|\n")
+
+
+def split_sentences(text: str) -> list[str]:
+    """Split into sentences; each piece keeps its trailing whitespace, so "".join(pieces) == text.
+    Line breaks also end a sentence (headings, list items)."""
+    pieces, start, pos = [], 0, 0
+    while (m := _END.search(text, pos)):
+        end = m.end()
+        if m.group() != "\n":
+            words = text[start:end].split()
+            last = words[-1].lower() if words else ""
+            if last in _ABBR or re.fullmatch(r"\(?(?:[a-z]\.)+", last):  # abbreviations, initials, U.S.
+                pos = end
+                continue
+        end += len(re.match(r"\s*", text[end:]).group())
+        pieces.append(text[start:end])
+        start = pos = end
+    if start < len(text):
+        pieces.append(text[start:])
+    return pieces
+
+
+def make_chunks(text: str, max_words: int = CHUNK_WORDS) -> list[str]:
+    """Greedy: add sentences until the next one would push the chunk over max_words."""
+    chunks, cur, n = [], [], 0
+    for s in split_sentences(text):
+        w = len(s.split())
+        if cur and w and n + w > max_words:
+            chunks.append("".join(cur))
+            cur, n = [], 0
+        cur.append(s)
+        n += w
+    if cur:
+        chunks.append("".join(cur))
+    return chunks
+
+
+@dataclass
+class Chunk:
+    pre: str
+    core: str
+    post: str
+    out: str | None = None
+    p0: float | None = None   # perplexity score of the original (higher = more human)
+    p: float | None = None    # perplexity score of the final text
+    tries: int = 0
+    state: str = "pending"    # pending | kept | pass | fail
+
+    @classmethod
+    def of(cls, s: str) -> "Chunk":
+        core = s.strip()
+        i = s.find(core) if core else len(s)
+        return cls(s[:i], core, s[i + len(core):])
+
+    def mark(self) -> str:
+        return {"pending": ".", "kept": "=", "pass": "+", "fail": "x"}[self.state]
+
+
+# ---------------------------------------------------------------- models
+
+class Judge:
+    """Mean negative log-likelihood (nats/token) of the text under the LLM. Machine text scores low."""
+
+    def __init__(self, model, tok):
+        self.model, self.tok = model, tok
+
+    def score(self, text: str) -> float:
+        import mlx.core as mx
+
+        x = mx.array(self.tok.encode(text)[:2048])[None]
+        if x.shape[1] < 2:
+            return 99.0
+        lp = self.model(x)[:, :-1].astype(mx.float32)
+        lp = lp - mx.logsumexp(lp, axis=-1, keepdims=True)
+        return (-mx.take_along_axis(lp, x[:, 1:, None], axis=-1).mean()).item()
+
+
+class Engine:
+    """All model work runs on one dedicated thread (MLX streams are per-thread)."""
+
+    def __init__(self):
+        self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="models")
+        self.llm = self.tok = self.det = None
+        self.gen = 0  # bump to cancel the running job
+
+    def _load(self, say=lambda s: None):
+        if self.llm is None:
+            from mlx_lm import load
+
+            say(f"loading {MODEL_ID.split('/')[-1]} (first run downloads ~2.3 GB)…")
+            self.llm, self.tok = load(MODEL_ID)
+        if self.det is None:
+            self.det = Judge(self.llm, self.tok)
+
+    def load_async(self, say, on_done):
+        def job():
+            try:
+                self._load(say)
+                on_done(None)
+            except Exception as e:  # noqa: BLE001
+                on_done(e)
+
+        self.pool.submit(job)
+
+    def _rewrite(self, text: str, temp: float, on_tok, gen: int) -> str | None:
+        from mlx_lm import stream_generate
+        from mlx_lm.sample_utils import make_sampler
+
+        msgs = [{"role": "system", "content": SYSTEM},
+                {"role": "user", "content": text}]
+        prompt = self.tok.apply_chat_template(msgs, add_generation_prompt=True, tokenize=False)
+        out = ""
+        for r in stream_generate(self.llm, self.tok, prompt,
+                                 max_tokens=int(len(self.tok.encode(text)) * 1.6) + 64,
+                                 sampler=make_sampler(temp=temp, top_p=0.9)):
+            if gen != self.gen:
+                return None
+            out += r.text
+            on_tok(cleanup(out))
+        return cleanup(out).strip()
+
+    def run(self, text: str, gen: int, on_update, on_done):
+        """on_update(output_so_far, status); on_done(output, chunks, p_whole, err).
+        Stops quietly if self.gen moves on."""
+
+        def job():
+            try:
+                self._load()
+                chunks = [Chunk.of(s) for s in make_chunks(text)]
+                live = {"i": -1, "partial": ""}
+                last = [0.0]
+
+                def assemble():
+                    parts = []
+                    for j, c in enumerate(chunks):
+                        body = c.out if c.out is not None else (live["partial"] if j == live["i"] else None)
+                        if body is None:
+                            break
+                        parts.append(c.pre + body + c.post)
+                    return "".join(parts)
+
+                def marks():
+                    return "".join(c.mark() for c in chunks)
+
+                def push(status, force=False):
+                    now = time.monotonic()
+                    if force or now - last[0] > 0.05:
+                        last[0] = now
+                        on_update(assemble(), status)
+
+                for i, c in enumerate(chunks):
+                    if gen != self.gen:
+                        return
+                    live["i"], live["partial"] = i, ""
+                    if not re.search(r"[A-Za-z]", c.core):
+                        c.out, c.state = cleanup(c.core), "kept"
+                        continue
+                    c.p0 = self.det.score(c.core)
+                    if c.p0 >= THRESHOLD:
+                        c.out, c.p, c.state = cleanup(c.core), c.p0, "kept"
+                        push(f"[{marks()}] chunk {i + 1}/{len(chunks)} passes as is ({c.p0:.2f})", True)
+                        continue
+                    best, best_p = c.core, c.p0
+                    for k in range(TRIES):
+                        c.tries = k + 1
+                        status = (f"[{marks()}] chunk {i + 1}/{len(chunks)} · try {k + 1}/{TRIES} · "
+                                  f"score {best_p:.2f} → need ≥{THRESHOLD:.2f}")
+
+                        def on_tok(s, status=status):
+                            live["partial"] = s
+                            push(status)
+
+                        live["partial"] = ""
+                        cand = self._rewrite(c.core, TEMPS[min(k, len(TEMPS) - 1)], on_tok, gen)
+                        if cand is None:
+                            return
+                        if not cand:
+                            continue
+                        p = self.det.score(cand)
+                        if p > best_p:
+                            best, best_p = cand, p
+                        if p >= THRESHOLD:
+                            break
+                    c.out, c.p = best, best_p
+                    c.state = "pass" if best_p >= THRESHOLD else "fail"
+                    push(f"[{marks()}] chunk {i + 1}/{len(chunks)} done ({c.p0:.2f} → {best_p:.2f})", True)
+                out = assemble()
+                on_done(out, chunks, 0.0, None)
+            except Exception as e:  # noqa: BLE001
+                on_done("", [], 0.0, e)
+
+        self.pool.submit(job)
+
+
+def summary(src: str, out: str, chunks: list[Chunk], p_whole: float, secs: float) -> str:
+    kept = sum(c.state == "kept" for c in chunks)
+    fixed = sum(c.state == "pass" for c in chunks)
+    fails = [c for c in chunks if c.state == "fail"]
+    s = (f"[{''.join(c.mark() for c in chunks)}] {kept} untouched · {fixed} rewritten · "
+         f"{len(fails)} still flagged")
+    if fails:
+        s += f" (best {', '.join(f'{c.p:.2f}' for c in fails)})"
+    return s + f" · {change_pct(src, out):.0f}% words changed · {secs:.0f}s"
+
+
+def clip_get() -> str:
+    return subprocess.run(["pbpaste"], capture_output=True, text=True).stdout
+
+
+def clip_set(s: str) -> None:
+    subprocess.run(["pbcopy"], input=s, text=True)
+
+
+# ---------------------------------------------------------------- TUI
+
+def tui():
+    from textual.app import App, ComposeResult
+    from textual.binding import Binding
+    from textual.containers import Horizontal
+    from textual.widgets import Footer, Static, TextArea
+
+    class Humanize(App):
+        TITLE = "humanize"
+        CSS = """
+        Horizontal { height: 1fr; }
+        TextArea { width: 1fr; border: round $panel; padding: 0 1; }
+        TextArea:focus { border: round $accent; }
+        #status { height: auto; max-height: 2; padding: 0 1; color: $text-muted; }
+        """
+        BINDINGS = [
+            Binding("p", "paste_clip", "paste", priority=True),
+            Binding("y", "copy_out", "copy", priority=True),
+            Binding("r", "regen", "redo", priority=True),
+            Binding("q", "quit", "quit", priority=True),
+            Binding("escape", "leave_input", "done editing", show=False),
+        ]
+        EDIT_KEYS = {"paste_clip", "copy_out", "regen", "quit"}
+
+        def __init__(self):
+            super().__init__()
+            self.engine = Engine()
+            self.ready = False
+            self.last_input: str | None = None
+            self.timer = None
+            self.t0 = 0.0
+
+        def compose(self) -> ComposeResult:
+            with Horizontal():
+                yield TextArea(id="inp", soft_wrap=True, show_line_numbers=False)
+                yield TextArea(id="out", soft_wrap=True, show_line_numbers=False, read_only=True)
+            yield Static("", id="status", markup=False)
+            yield Footer()
+
+        def on_mount(self):
+            self.inp = self.query_one("#inp", TextArea)
+            self.out = self.query_one("#out", TextArea)
+            self.inp.border_title = "AI text  ·  click to type, esc when done"
+            self.out.border_title = "humanized  ·  drag to select, y to copy"
+            self.out.focus()
+            self.status("loading models…")
+            self.engine.load_async(lambda s: self.call_from_thread(self.status, s),
+                                   lambda err: self.call_from_thread(self._loaded, err))
+
+        def _loaded(self, err):
+            if err:
+                self.status(f"model load failed: {err}")
+                return
+            self.ready = True
+            self.status("ready · p to paste from clipboard  ·  legend: = untouched  + rewritten  x still flagged")
+            self.kick()
+
+        def status(self, msg: str):
+            self.query_one("#status", Static).update(msg)
+
+        def check_action(self, action: str, parameters):
+            # While typing in the input box, letter keys go to the text, not to the app.
+            return not (action in self.EDIT_KEYS and self.focused is self.inp)
+
+        def action_paste_clip(self):
+            text = clip_get()
+            if not text.strip():
+                self.status("clipboard is empty")
+                return
+            self.inp.load_text(text)
+            self.kick()
+
+        def action_copy_out(self):
+            sel = self.out.selected_text
+            text = sel or self.out.text
+            if not text.strip():
+                self.status("nothing to copy")
+                return
+            clip_set(text)
+            self.status(f"copied {'selection' if sel else 'output'} ({len(text.split())} words)")
+
+        def action_regen(self):
+            self.kick(force=True)
+
+        def action_leave_input(self):
+            self.out.focus()
+
+        def on_text_area_changed(self, ev: TextArea.Changed):
+            if ev.text_area is self.inp:
+                if self.timer:
+                    self.timer.stop()
+                self.timer = self.set_timer(1.0, self.kick)
+
+        def kick(self, force: bool = False):
+            text = self.inp.text
+            if not self.ready or (text == self.last_input and not force):
+                return
+            self.last_input = text
+            self.engine.gen += 1
+            if not text.strip():
+                self.out.load_text("")
+                self.status("ready · p to paste from clipboard")
+                return
+            gen = self.engine.gen
+            self.t0 = time.monotonic()
+            self.status("scoring…")
+            self.engine.run(
+                text, gen,
+                lambda s, st: self.call_from_thread(self._update, gen, s, st),
+                lambda s, ch, pw, err: self.call_from_thread(self._done, gen, text, s, ch, pw, err),
+            )
+
+        def _update(self, gen, s, st):
+            if gen == self.engine.gen:
+                self.out.load_text(s)
+                self.status(st)
+
+        def _done(self, gen, src, s, chunks, p_whole, err):
+            if gen != self.engine.gen:
+                return
+            if err:
+                self.status(f"error: {err}")
+                return
+            self.out.load_text(s)
+            self.status(summary(src, s, chunks, p_whole, time.monotonic() - self.t0) + " · y copy · r redo")
+
+    Humanize().run()
+
+
+def pipe(text: str):
+    eng = Engine()
+    done, res = threading.Event(), {}
+    t0 = time.monotonic()
+
+    def fin(out, chunks, pw, err):
+        res.update(out=out, chunks=chunks, pw=pw, err=err)
+        done.set()
+
+    eng.run(text, eng.gen, lambda s, st: print("\r\033[K" + st[:150], end="", file=sys.stderr), fin)
+    done.wait()
+    print("\r\033[K", end="", file=sys.stderr)
+    if res["err"]:
+        raise res["err"]
+    for i, c in enumerate(res["chunks"], 1):
+        if c.p0 is not None:
+            print(f"chunk {i:>2} {c.state:<5} score {c.p0:.2f} → {c.p:.2f}  tries {c.tries}  "
+                  f"{len(c.core.split())}w", file=sys.stderr)
+    print(summary(text, res["out"], res["chunks"], res["pw"], time.monotonic() - t0), file=sys.stderr)
+    print(res["out"])
+    sys.stdout.flush()
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help"):
+        print(__doc__.strip())
+        return
+    if not sys.stdin.isatty() or (len(sys.argv) > 1 and sys.argv[1] == "-"):
+        text = sys.stdin.read()
+        if text.strip():
+            pipe(text)
+        os._exit(0)
+    tui()
+    os._exit(0)
+
+
+if __name__ == "__main__":
+    main()

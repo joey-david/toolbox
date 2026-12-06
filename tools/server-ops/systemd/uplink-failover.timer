@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Ethernet to Wi-Fi uplink failover check periodically
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=30s
+AccuracySec=10s
+Unit=uplink-failover.service
+
+[Install]
+WantedBy=timers.target

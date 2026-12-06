@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bassline Practice</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #f4f1ea; --paper: #fffdf8; --ink: #1d1b18; --muted: #6f6a60; --line: #ddd6c8;
+  --accent: #c2410c; --accent-soft: rgba(194, 65, 12, 0.14); --loop: rgba(37, 99, 235, 0.10); --loop-edge: #2563eb;
+  --bar: #1d1b18; --bar-ink: #f4f1ea; --bar-muted: #a8a196; --control: #2d2a26;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15140f; --paper: #fffdf8; --ink: #1d1b18; --muted: #a8a196; --line: #3a362f;
+    --bar: #0d0c09; --bar-ink: #f4f1ea; --bar-muted: #8f887c; --control: #26231e;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #15140f; --paper: #fffdf8; --ink: #1d1b18; --muted: #a8a196; --line: #3a362f;
+  --bar: #0d0c09; --bar-ink: #f4f1ea; --bar-muted: #8f887c; --control: #26231e;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.4 "IBM Plex Sans", system-ui, sans-serif; }
+header {
+  position: sticky; top: 0; z-index: 20; background: var(--bar); color: var(--bar-ink);
+  padding: 10px 16px 12px; box-shadow: 0 2px 12px rgba(0,0,0,.25);
+}
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+h1 { font-size: 16px; font-weight: 600; margin: 0; letter-spacing: .01em; max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta { color: var(--bar-muted); font-size: 13px; }
+.clock { font: 600 15px "IBM Plex Mono", monospace; min-width: 15ch; font-variant-numeric: tabular-nums; }
+button, select {
+  font: inherit; font-size: 14px; color: var(--bar-ink); background: var(--control); border: 1px solid #47423a;
+  border-radius: 6px; padding: 6px 12px; cursor: pointer;
+}
+button:hover, select:hover { border-color: #6b655a; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; min-width: 84px; font-weight: 600; }
+button.on { border-color: var(--loop-edge); box-shadow: inset 0 0 0 1px var(--loop-edge); }
+label.slider { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--bar-muted); }
+label.slider output { font: 12px "IBM Plex Mono", monospace; color: var(--bar-ink); min-width: 4ch; }
+input[type=range] { accent-color: var(--accent); width: 110px; }
+#seek { width: 100%; margin: 10px 0 0; display: block; }
+.hint { color: var(--bar-muted); font-size: 12px; margin-top: 6px; }
+kbd { font: 11px "IBM Plex Mono", monospace; border: 1px solid #47423a; border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--bar-ink); }
+main { padding: 16px; }
+#sheet-wrap { position: relative; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; max-width: 1300px; margin: 0 auto; }
+#sheet { min-height: 300px; }
+.overlay { position: absolute; pointer-events: none; border-radius: 3px; }
+#cursor { background: var(--accent-soft); border-left: 2px solid var(--accent); display: none; z-index: 5; transition: left .05s linear; }
+.loopbox { background: var(--loop); z-index: 4; }
+#status { text-align: center; color: var(--muted); padding: 40px 16px; }
+@media (max-width: 640px) {
+  input[type=range] { width: 80px; }
+  h1 { max-width: 100%; }
+  .hint { display: none; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <h1 id="title">bassline</h1>
+    <span class="meta" id="meta"></span>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button class="primary" id="play" aria-label="Play">Play</button>
+    <span class="clock" id="clock">0:00.0 · bar –</span>
+    <label class="slider">Speed
+      <select id="speed" aria-label="Playback speed">
+        <option value="0.5">50%</option><option value="0.6">60%</option><option value="0.7">70%</option>
+        <option value="0.75">75%</option><option value="0.8">80%</option><option value="0.9">90%</option>
+        <option value="1" selected>100%</option><option value="1.1">110%</option>
+      </select>
+    </label>
+    <label class="slider">Bass <input type="range" id="bassVol" min="0" max="1.5" step="0.05" value="1"><output id="bassOut">100%</output></label>
+    <label class="slider">Band <input type="range" id="bandVol" min="0" max="1" step="0.05" value="1"><output id="bandOut">100%</output></label>
+    <button id="loopBtn" title="Loop the selected bars (L)">Loop off</button>
+    <button id="follow" class="on" title="Scroll the score with playback">Follow</button>
+  </div>
+  <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position">
+  <div class="hint">Click a note to jump there · <kbd>Shift</kbd>+click a second bar to loop the range · <kbd>Space</kbd> play/pause · <kbd>←</kbd><kbd>→</kbd> bar · <kbd>L</kbd> loop on/off · Bass 0% = play-along track</div>
+</header>
+<main>
+  <div id="sheet-wrap">
+    <div id="sheet"></div>
+    <div id="cursor" class="overlay"></div>
+    <div id="status">Loading score…</div>
+  </div>
+</main>
+<audio id="band" preload="auto"></audio>
+<audio id="bass" preload="auto"></audio>
+<script src="https://cdn.jsdelivr.net/npm/@coderline/alphatab@1.8.4/dist/alphaTab.min.js"></script>
+<script>
+(async function () {
+  const $ = (id) => document.getElementById(id);
+  const band = $("band"), bass = $("bass");
+  const data = await (await fetch("data.json")).json();
+  // Blob URLs are always seekable (simple static servers don't do HTTP Range requests).
+  const blobUrl = async (u) => URL.createObjectURL(await (await fetch(u)).blob());
+  [band.src, bass.src] = await Promise.all([blobUrl("../stems/backing.m4a"), blobUrl("../stems/bass.m4a")]);
+  const bt = data.grid.beat_times, bpb = data.grid.bpb, offset = data.offset || 0;
+  const AT_TPB = 960;
+
+  $("title").textContent = data.title || "bassline";
+  const bpm = 60 / median(bt.slice(1).map((t, i) => t - bt[i]));
+  $("meta").textContent = `${data.tuning.join(" ")} · ${data.key} · ${bpb}/4 · ≈${bpm.toFixed(0)} bpm · ${data.notes.length} notes`;
+
+  // ---- time <-> score ticks (beat grid from the recording) -------------------
+  function median(a) { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)] || 0.5; }
+  const per0 = bt[1] - bt[0], perN = bt[bt.length - 1] - bt[bt.length - 2];
+  function songToBeat(t) {
+    if (t <= bt[0]) return (t - bt[0]) / per0;
+    if (t >= bt[bt.length - 1]) return bt.length - 1 + (t - bt[bt.length - 1]) / perN;
+    let lo = 0, hi = bt.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (bt[m] <= t) lo = m; else hi = m; }
+    return lo + (t - bt[lo]) / (bt[hi] - bt[lo]);
+  }
+  function beatToSong(b) {
+    if (b <= 0) return bt[0] + b * per0;
+    if (b >= bt.length - 1) return bt[bt.length - 1] + (b - bt.length + 1) * perN;
+    const i = Math.floor(b);
+    return bt[i] + (b - i) * (bt[i + 1] - bt[i]);
+  }
+  const audioToTick = (a) => songToBeat(a + offset) * AT_TPB;
+  const tickToAudio = (tick) => Math.max(0, beatToSong(tick / AT_TPB) - offset);
+  const barOfTick = (tick) => Math.floor(tick / (AT_TPB * bpb));
+
+  // ---- alphaTab ---------------------------------------------------------------
+  const api = new alphaTab.AlphaTabApi($("sheet"), {
+    core: { fontDirectory: "https://cdn.jsdelivr.net/npm/@coderline/alphatab@1.8.4/dist/font/", useWorkers: false },
+    display: { staveProfile: "ScoreTab", layoutMode: "Page", scale: 1.0 },
+    player: { enablePlayer: false },
+  });
+  let beats = [];
+  api.scoreLoaded.on((score) => {
+    beats = [];
+    for (const bar of score.tracks[0].staves[0].bars)
+      for (const b of bar.voices[0].beats) beats.push(b);
+    beats.sort((a, b) => a.absolutePlaybackStart - b.absolutePlaybackStart);
+  });
+  api.renderFinished.on(() => { $("status").style.display = "none"; drawLoop(); update(true); });
+  api.error.on((e) => { $("status").textContent = "Could not render the score: " + (e && e.message || e); });
+  const buf = await (await fetch("../bass.gp5")).arrayBuffer();
+  api.load(new Uint8Array(buf));
+
+  function beatAtTick(tick) {
+    let lo = 0, hi = beats.length - 1, ans = -1;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (beats[m].absolutePlaybackStart <= tick) { ans = m; lo = m + 1; } else hi = m - 1; }
+    return ans >= 0 ? beats[ans] : null;
+  }
+  function surfaceOffset() {
+    const surf = $("sheet").querySelector(".at-surface") || $("sheet");
+    const a = surf.getBoundingClientRect(), w = $("sheet-wrap").getBoundingClientRect();
+    return { x: a.left - w.left, y: a.top - w.top };
+  }
+  function barBounds(barIndex) {
+    const lk = api.renderer.boundsLookup;
+    if (!lk) return null;
+    for (const sys of lk.staffSystems) for (const mb of sys.bars) if (mb.index === barIndex) return mb.realBounds;
+    return null;
+  }
+
+  // ---- audio --------------------------------------------------------------------
+  let playing = false;
+  for (const a of [band, bass]) { a.preservesPitch = true; a.mozPreservesPitch = true; a.webkitPreservesPitch = true; }
+  function setVolumes() {
+    const bv = +$("bassVol").value, kv = +$("bandVol").value;
+    $("bassOut").textContent = Math.round(bv * 100) + "%";
+    $("bandOut").textContent = Math.round(kv * 100) + "%";
+    // HTMLMediaElement volume caps at 1: above 100% bass, turn the band down instead.
+    const m = Math.max(bv, 1);
+    bass.volume = Math.min(bv / m, 1); band.volume = kv / m;
+  }
+  $("bassVol").oninput = setVolumes; $("bandVol").oninput = setVolumes; setVolumes();
+  $("speed").onchange = () => { band.playbackRate = bass.playbackRate = +$("speed").value; };
+
+  function seek(t) {
+    t = Math.max(0, Math.min(t, (band.duration || 1e9) - 0.05));
+    band.currentTime = t; bass.currentTime = t; update(true);
+  }
+  async function play() {
+    bass.currentTime = band.currentTime;
+    try { await Promise.all([band.play(), bass.play()]); } catch (e) { console.warn(e); }
+    playing = true; $("play").textContent = "Pause"; $("play").setAttribute("aria-label", "Pause"); tick();
+  }
+  function pause() { band.pause(); bass.pause(); playing = false; $("play").textContent = "Play"; $("play").setAttribute("aria-label", "Play"); }
+  $("play").onclick = () => (playing ? pause() : play());
+  band.onended = pause;
+
+  // ---- loop ---------------------------------------------------------------------
+  let loopA = null, loopB = null, loopOn = false, anchorBar = null;
+  function setLoop(a, b) {
+    loopA = Math.min(a, b); loopB = Math.max(a, b); loopOn = true; drawLoop();
+  }
+  function drawLoop() {
+    document.querySelectorAll(".loopbox").forEach((e) => e.remove());
+    $("loopBtn").textContent = loopOn && loopA !== null ? `Loop ${loopA + 1}–${loopB + 1}` : "Loop off";
+    $("loopBtn").classList.toggle("on", loopOn && loopA !== null);
+    if (!loopOn || loopA === null) return;
+    const off = surfaceOffset();
+    for (let i = loopA; i <= loopB; i++) {
+      const r = barBounds(i); if (!r) continue;
+      const d = document.createElement("div");
+      d.className = "overlay loopbox";
+      Object.assign(d.style, { left: off.x + r.x + "px", top: off.y + r.y + "px", width: r.w + "px", height: r.h + "px" });
+      $("sheet-wrap").appendChild(d);
+    }
+  }
+  $("loopBtn").onclick = () => {
+    if (loopA === null) { const b = Math.max(0, barOfTick(audioToTick(band.currentTime))); setLoop(b, b); }
+    else { loopOn = !loopOn; drawLoop(); }
+  };
+
+  // ---- cursor / follow -------------------------------------------------------------
+  let follow = true, lastBeat = null;
+  $("follow").onclick = () => { follow = !follow; $("follow").classList.toggle("on", follow); };
+  function fmt(t) { const m = Math.floor(t / 60); return `${m}:${(t - m * 60).toFixed(1).padStart(4, "0")}`; }
+  function update(force) {
+    const a = band.currentTime, tk = audioToTick(a), bar = barOfTick(tk);
+    $("clock").textContent = `${fmt(a + offset)} · bar ${bar >= 0 ? bar + 1 : "–"}`;
+    if (band.duration) $("seek").value = Math.round((a / band.duration) * 1000);
+    const beat = beatAtTick(tk);
+    if (!beat || !api.renderer.boundsLookup) { $("cursor").style.display = "none"; return; }
+    if (beat === lastBeat && !force) return;
+    lastBeat = beat;
+    const bb = api.renderer.boundsLookup.findBeat(beat);
+    if (!bb) return;
+    const off = surfaceOffset(), sys = bb.barBounds.masterBarBounds.realBounds, vb = bb.visualBounds;
+    Object.assign($("cursor").style, {
+      display: "block", left: off.x + vb.x - 3 + "px", top: off.y + sys.y + "px", width: Math.max(vb.w + 6, 14) + "px", height: sys.h + "px",
+    });
+    if (follow && playing) {
+      const r = $("cursor").getBoundingClientRect(), head = document.querySelector("header").getBoundingClientRect().bottom;
+      if (r.top < head + 10 || r.bottom > window.innerHeight - 20)
+        window.scrollBy({ top: r.top - head - 40, behavior: "smooth" });
+    }
+  }
+  function tick() {
+    if (!playing) return;
+    if (Math.abs(bass.currentTime - band.currentTime) > 0.06) bass.currentTime = band.currentTime;
+    if (loopOn && loopA !== null) {
+      const endT = tickToAudio((loopB + 1) * bpb * AT_TPB);
+      if (band.currentTime >= endT - 0.01) seek(tickToAudio(loopA * bpb * AT_TPB));
+    }
+    update(false);
+    requestAnimationFrame(tick);
+  }
+
+  // ---- interaction -------------------------------------------------------------------
+  $("sheet-wrap").addEventListener("click", (ev) => {
+    const lk = api.renderer.boundsLookup; if (!lk) return;
+    const off = surfaceOffset(), w = $("sheet-wrap").getBoundingClientRect();
+    const beat = lk.getBeatAtPos(ev.clientX - w.left - off.x, ev.clientY - w.top - off.y);
+    if (!beat) return;
+    const bar = barOfTick(beat.absolutePlaybackStart);
+    if (ev.shiftKey && anchorBar !== null) { setLoop(anchorBar, bar); seek(tickToAudio(loopA * bpb * AT_TPB)); return; }
+    anchorBar = bar;
+    seek(tickToAudio(beat.absolutePlaybackStart));
+  });
+  $("seek").oninput = () => seek(($("seek").value / 1000) * (band.duration || 0));
+  document.addEventListener("keydown", (ev) => {
+    if (ev.target.tagName === "INPUT" || ev.target.tagName === "SELECT") return;
+    const bar = Math.max(0, barOfTick(audioToTick(band.currentTime)));
+    if (ev.code === "Space") { ev.preventDefault(); playing ? pause() : play(); }
+    else if (ev.code === "ArrowRight") seek(tickToAudio((bar + 1) * bpb * AT_TPB));
+    else if (ev.code === "ArrowLeft") {
+      const start = tickToAudio(bar * bpb * AT_TPB);
+      seek(band.currentTime - start > 0.4 ? start : tickToAudio(Math.max(0, bar - 1) * bpb * AT_TPB));
+    } else if (ev.key === "l" || ev.key === "L") $("loopBtn").click();
+  });
+  window.addEventListener("resize", () => setTimeout(() => { drawLoop(); update(true); }, 300));
+  band.addEventListener("seeked", () => update(true));
+})();
+</script>
+</body>
+</html>

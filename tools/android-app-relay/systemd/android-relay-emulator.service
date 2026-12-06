@@ -1,0 +1,28 @@
+[Unit]
+Description=Android App Relay emulator
+After=network-online.target android-relay-display.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+Requires=android-relay-display.service
+
+[Service]
+User=android
+Environment=ANDROID_HOME=/opt/android-sdk
+Environment=ANDROID_SDK_ROOT=/opt/android-sdk
+Environment=ANDROID_AVD_HOME=/home/android/.android/avd
+Environment=HOME=/home/android
+Environment=DISPLAY=:0
+Environment=QT_X11_NO_MITSHM=1
+Environment=ANDROID_ADB_SERVER_PORT=5038
+Environment=ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL=90
+Environment=APP_COMPONENT=com.example.app/.MainActivity
+ExecStart=/opt/android-sdk/emulator/emulator @android-relay -writable-system -accel on -gpu swangle -memory 2560 -cores 4 -no-audio -no-boot-anim -no-metrics -timezone UTC -feature -Vulkan -skin 720x1280
+ExecStartPost=/bin/bash -c 'trap "exit 0" TERM; for attempt in $(seq 1 180); do [ "$(/opt/android-sdk/platform-tools/adb -P 5038 shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ] && break; sleep 1; done; [ "$attempt" -lt 180 ] || exit 1; /opt/android-sdk/platform-tools/adb -P 5038 shell "svc wifi disable || true; settings put global wifi_on 0 || true; wm dismiss-keyguard; svc power stayon true; settings put system screen_off_timeout 2147483647; am start -n ${APP_COMPONENT}"'
+KillMode=mixed
+Restart=on-failure
+RestartSec=15
+TimeoutStartSec=240
+TimeoutStopSec=120
+
+[Install]
+WantedBy=multi-user.target

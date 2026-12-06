@@ -1,0 +1,788 @@
+#!/bin/bash
+# slurm-agent-watch: notice Slurm jobs ending and hand each one back to the agent that submitted it.
+#
+#   poll                 one check; launchd/cron ticks every 30 s, Slurm is queried only when due
+#   arm [JOBID ...]      register jobs for the current agent session and start watching
+#   status | events [N] | show JOBID | reset
+#   hook                 SessionStart/UserPromptSubmit: print this session's pending messages
+#   hook-posttool AGENT  PostToolUse (claude, codex, agy=Antigravity): after a Slurm sbatch, arm and record the owner
+#   hook-wait            Claude Stop hook (asyncRewake): wait idle, wake the session on a message
+#
+# Connections: queries only while armed, over one ControlMaster;
+# checks at 5 min after an observed start and backs off 2,4,8..30 min (30 s, 1, 2..15 min while pending); flags RUNNING
+# jobs whose log is silent for SLURM_WATCH_STALL_MIN (20) min as possibly hung (once per job); disarms when
+# nothing is queued; failed checks retry after 1, 2, 4 min; after 3 failed checks in a row it trips.
+# A trip recovers on its own: optional Tailscale hop check (local, no SSH), otherwise one probe after
+# 15, 30, 60, 60.. min; a probe that succeeds clears the trip and the 15 min sacct overlap since the
+# last good check replays any job that ended during the outage.
+#
+# Delivery: each event becomes a fixed message for its owner:
+#   Codex                    -> persistent native queue, no transcript/cache TTL
+#                               local retries and a thread heartbeat retain failed sends
+#                               usage limit: held until the window resets, then sent as one message;
+#                               events whose turn failed are returned to the inbox (slurm-agent-watch-codex.py)
+#   open Claude session      -> its background Stop hook wakes it with the message
+#   closed session, warm cache -> resumed in place with the message (~99% cache reuse;
+#                               forks were measured at ~62%, so never fork)
+#   anything else            -> message waits for the session's next prompt (+ notification)
+#   Antigravity (agy)        -> open: woken via `agentapi send-message` (its PreToolUse hook prefixes
+#                               the sbatch with `slurm-agent-watch agy-note` to learn the CLI's server+token);
+#                               closed: resumed headlessly (agy --conversation ID -p); if both fail,
+#                               its PreInvocation hook injects it on the next prompt (+ notification)
+set -uo pipefail
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+
+CONF=${SLURM_WATCH_CONFIG:-$HOME/.config/slurm-agent-watch/config}
+# shellcheck source=/dev/null
+[ -r "$CONF" ] && . "$CONF"
+
+D=${SLURM_WATCH_STATE_DIR:-$HOME/.local/state/slurm-agent-watch}
+EV=$D/events
+HOST=${SLURM_HOST:-slurm-host}
+ACCOUNT=${SLURM_ACCOUNT:-account@gpu}
+HOST_PATTERN=${SLURM_HOST_PATTERN:-$HOST}
+CLUSTER_TZ=${SLURM_TZ:-UTC}
+SSH=("${SLURM_WATCH_SSH:-ssh}" -o "ControlPath=${SLURM_WATCH_CONTROL_PATH:-$HOME/.ssh/cm/%C}" -o BatchMode=yes -o ConnectTimeout=20
+  -o ServerAliveInterval=60 -o ServerAliveCountMax=3)
+MAX_FIXES=${SLURM_WATCH_MAX_FIXES:-3} # crash "fix it" messages per session per 24 h
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+CODEX_PY=${SLURM_WATCH_CODEX_PY:-$SCRIPT_DIR/slurm-agent-watch-codex.py}
+[ -f "$CODEX_PY" ] || CODEX_PY=$HOME/.local/bin/slurm-agent-watch-codex.py
+SELF_BIN=${SLURM_WATCH_BIN:-$HOME/.local/bin/slurm-agent-watch}
+NOTIFY_APP=${SLURM_WATCH_NOTIFY_APP:-}
+mkdir -p "$EV" "$D/inbox" "$D/owners" "$D/waiters" "$D/fixes" "$D/codex_hold"
+
+# ---------- helpers ----------
+get() { cat "$D/$1" 2>/dev/null || echo "${2:-}"; }
+put() { echo "$2" >"$D/$1"; }
+now() { date +%s; }
+cluster_time() { TZ="$CLUSTER_TZ" date -v"$1" '+%Y-%m-%dT%H:%M:%S'; }
+log() { echo "$(date '+%F %T') $*" >>"$D/watch.log"; }
+notify() {
+  if command -v terminal-notifier >/dev/null; then
+    if [ -n "$NOTIFY_APP" ]; then
+      terminal-notifier -title "$1" -message "$2" -sound Glass -group "slurm-agent-watch-$RANDOM" -activate "$NOTIFY_APP" &>/dev/null || :
+    else
+      terminal-notifier -title "$1" -message "$2" -sound Glass -group "slurm-agent-watch-$RANDOM" &>/dev/null || :
+    fi
+  elif command -v osascript >/dev/null; then
+    osascript -e "display notification \"${2//\"/\'}\" with title \"${1//\"/\'}\" sound name \"Glass\"" &>/dev/null || :
+  fi
+}
+claude_ttl() { echo "${SLURM_WATCH_TTL_CLAUDE:-3300}"; } # prompt-cache lifetime, s
+take() {
+  local b=$D/inbox/$1
+  [ -s "$b" ] && mv "$b" "$b.$$" && {
+    cat "$b.$$"
+    sed "s|^|$(date '+%F %T') $1 |" "$b.$$" >>"$D/delivered.log"
+    rm -f "$b.$$"
+  }
+}
+
+# ---------- the fixed messages ----------
+msg_done() { echo "[slurm-agent-watch] Slurm job $1 ($2) on $HOST COMPLETED in $3. Event file: $EV/$1.md. Collect and check the results, launch the next step if planned, and report to the user."; }
+msg_crash() { echo "[slurm-agent-watch] Slurm job $1 ($2) on $HOST ended $3 (exit $4). Log tails: $EV/$1.md. Fix the cause and resubmit so it works, then tell the user what broke and what you changed."; }
+msg_timeout() { echo "[slurm-agent-watch] Slurm job $1 ($2) on $HOST hit its wall-time limit (TIMEOUT after $3; not counted as a crash). Log tails: $EV/$1.md. If it is chunked/resumable, check the saved progress and resubmit to continue; otherwise shrink the work or raise the limit one careful step."; }
+msg_cancel() { echo "[slurm-agent-watch] Slurm job $1 ($2) on $HOST was CANCELLED (exit $3; not counted as a crash). Log tails: $EV/$1.md. If you did not cancel it yourself, find out who did and why before resubmitting."; }
+msg_repeated_crash() { echo "[slurm-agent-watch] Slurm job $1 ($2) on $HOST ended $3 (exit $4); log tails: $EV/$1.md. This is crash #$5 for your jobs in 24 h. Check the logs and keep working on the fix. If you find a fix, tell the user what you found and what you tried as you submit the fixed version. If you cannot find a fix, report back to the user. If the same version of an experiment fails more than eight times in a row, stop working on that version and wait for advice."; }
+msg_stall() { echo "[slurm-agent-watch] Slurm job $1 ($2) on $HOST is RUNNING but its log has been silent for $3 min (runtime $4): it may be hung (e.g. finished its work but the process never exited). Log tail: $EV/$1.stall.md. Check it; if hung, cancel it, fix the cause and resubmit; if it's just quiet, ignore this. Sent once per job."; }
+HEADER="[slurm-agent-watch] Slurm job events for this session (host: $HOST; reuse the SSH connection, do not poll in a loop):"
+
+# ---------- owners: who submitted which job ----------
+owner() { cat "$D/owners/${1%%_*}" 2>/dev/null; } # agent \t session \t transcript \t cwd
+record_wd() { # workdir owner_line: remember recent workdir -> owner (24 h window)
+  local wd=$1 own=$2 f=$D/workdir_owners cut=$(($(now) - 86400))
+  [[ -n "$wd" && -n "$own" ]] || return 0
+  printf '%s\t%s\t%s\n' "$(now)" "$wd" "$own" >>"$f"
+  awk -F'\t' -v c="$cut" '$1 >= c' "$f" >"$f.t" && mv "$f.t" "$f"
+}
+infer_owner_by_wd() { # workdir -> prints owner_line iff exactly one session owned jobs in this workdir in the last 12 h
+  local wd=$1 f=$D/workdir_owners cut=$(($(now) - 43200))
+  [[ -n "$wd" && -s "$f" ]] || return 1
+  awk -F'\t' -v w="$wd" -v c="$cut" '
+    $1 >= c && $2 == w { sids[$4] = $3 "\t" $4 "\t" $5 "\t" $6 }
+    END {
+      n = 0; for (s in sids) { n++; last = sids[s] }
+      if (n == 1) print last
+    }
+  ' "$f"
+}
+claude_open() {
+  local f
+  for f in "$HOME"/.claude/sessions/*.json; do
+    [ "$(jq -r .sessionId "$f" 2>/dev/null)" = "$1" ] && kill -0 "$(jq -r .pid "$f")" 2>/dev/null && return
+  done
+  return 1
+}
+transcript() {
+  [ -f "${3:-}" ] && {
+    echo "$3"
+    return
+  }
+  case $1 in claude) find "$HOME/.claude/projects" -name "$2.jsonl" ;; esac 2>/dev/null | head -1
+}
+
+fixes() { # sid -> crash messages sent to it in the last 24 h (and records this one)
+  local f=$D/fixes/$1 cut=$(($(now) - 86400))
+  now >>"$f"
+  awk -v c=$cut '$1>=c' "$f" >"$f.t" && mv "$f.t" "$f"
+  grep -c . "$f"
+}
+
+deliver() { # jobid message: route to the owner; wake a closed session if that costs no cache
+  local job=$1 a sid tr cwd age
+  IFS=$'\t' read -r a sid tr cwd <<<"$(owner "$job")"
+  if [ -z "${sid:-}" ]; then
+    log "$job: no owner; skipping session delivery (desktop notification already sent)"
+    return 0
+  fi
+  echo "- $2" >>"$D/inbox/$sid"
+  if [[ "$a" == codex ]]; then
+    queue_codex "$sid" "$job"
+    return 0
+  fi
+  if [[ "$a" == agy ]]; then # Antigravity: hooks are synchronous, so an open session can't be woken via hook
+    if agy_open "$sid"; then
+      agy_wake "$sid" "$job" && return 0
+      log "$job: agy $sid open; its PreInvocation hook delivers on the next prompt"
+      notify "Antigravity: Slurm job $job ended" "Send any prompt in that conversation to deliver the event"
+    else
+      resume_agy "$sid" "$cwd" "$tr" "$job"
+    fi
+    return 0
+  fi
+  tr=$(transcript "$a" "$sid" "$tr")
+  [ -n "$tr" ] || {
+    log "$job: no transcript for $a $sid; next prompt"
+    return
+  }
+  if claude_open "$sid"; then
+    if kill -0 "$(get "waiters/$sid" 0)" 2>/dev/null; then
+      log "$job: $a $sid open; its hook delivers"
+    else
+      log "$job: $a $sid open, but no waiter running; queued in inbox for next prompt"
+      notify "Claude: Slurm job $job ended" "No active waiter for that session; send any prompt in it to deliver"
+    fi
+    return
+  fi
+  age=$(($(now) - $(stat -f %m "$tr")))
+  ((age <= $(claude_ttl))) || {
+    log "$job: $a $sid closed, idle ${age}s > cache $(claude_ttl)s; next prompt"
+    return
+  }
+  resume_claude "$a" "$sid" "$cwd" "$tr" "$job"
+}
+
+queue_codex() { # native queue owns the message after it acknowledges persistence
+  local sid=$1 job=${2:-retry} inbox="$D/inbox/$1" pending="$D/inbox/$1.queueing" out
+  mkdir -p "$D/codex_queue"
+  touch "$D/codex_queue/$sid"
+  [[ -s "$pending" || -s "$inbox" ]] || return 0
+  # Usage limit: a queued message becomes a turn that fails at once and the event is lost.
+  # Hold it in the inbox and deliver everything held in one message once the window resets.
+  local reset held
+  if reset=$(SLURM_WATCH_STATE_DIR="$D" python3 "$CODEX_PY" limit "$sid"); then
+    held="$sid $reset"
+    [[ "$(get codex_hold/$sid.logged)" == "$held" ]] || {
+      put "codex_hold/$sid.logged" "$held"
+      log "$job: Codex usage limit for $sid; holding events until $(date -r "$reset" '+%F %T') (+${SLURM_WATCH_CODEX_MARGIN:-60}s)"
+    }
+    return 0
+  fi
+  [ -s "$pending" ] || mv "$inbox" "$pending"
+  if [ -f "$D/codex_hold/$sid.logged" ]; then # first delivery after a hold: say why it is late
+    { echo "- [slurm-agent-watch] Your Codex usage window has reset. The events below arrived or were redelivered while the usage limit blocked this thread; some may already be handled, so check before acting twice."; cat "$pending"; } >"$pending.t" && mv "$pending.t" "$pending"
+    rm -f "$D/codex_hold/$sid.logged"
+    log "$job: Codex usage window reset for $sid; delivering held events"
+  fi
+  if out=$(python3 - "$sid" "$pending" "$HEADER" <<'PYQUEUE'
+import pathlib, subprocess, sys
+sid, pending, header = sys.argv[1:]
+try:
+    result = subprocess.run(['codex', 'queue', '--thread', sid, '--message',
+        header + '\n' + pathlib.Path(pending).read_text(), '--resume'],
+        capture_output=True, text=True, timeout=25)
+    print(result.stdout + result.stderr)
+    sys.exit(result.returncode)
+except subprocess.TimeoutExpired:
+    print('native queue timed out; keep the event for retry')
+    sys.exit(1)
+PYQUEUE
+) &&
+     grep -q "Queued message .* for thread $sid\." <<<"$out"; then
+    printf '%s %s %s\n' "$(date '+%F %T')" "$sid" "$out" >>"$D/queue-receipts.log"
+    cat "$pending" >>"$D/accepted.log"
+    SLURM_WATCH_STATE_DIR="$D" python3 "$CODEX_PY" sent "$sid" "$(sed -n 's/.*Queued message \([^ ]*\) for thread.*/\1/p' <<<"$out" | head -1)" "$pending"
+    rm -f "$pending"
+    log "$job: native queue accepted event for $sid"
+  else
+    log "$job: native queue did not acknowledge $sid; inbox retained: $out"
+  fi
+}
+
+retry_codex() { # local-only retries; no extra SSH or inference when inboxes are empty
+  local f sid
+  for f in "$D"/codex_queue/*; do
+    [ -f "$f" ] || continue
+    sid=${f##*/}
+    # events whose turn failed (usage limit, error) go back to the inbox
+    [ -d "$D/codex_sent/$sid" ] && SLURM_WATCH_STATE_DIR="$D" python3 "$CODEX_PY" reconcile "$sid" "$HEADER" | while read -r l; do log "codex $sid: $l"; done
+    if [[ -s "$D/inbox/$sid" || -s "$D/inbox/$sid.queueing" ]]; then
+      queue_codex "$sid"
+    fi
+  done
+}
+
+resume_claude() { # agent sid cwd transcript jobid: continue the Claude owner in place
+  local msg model
+  msg="$HEADER"$'\n'"$(take "$2")"
+  [ -n "${msg#"$HEADER"$'\n'}" ] || return 0
+  log "$5: resuming closed $1 $2 in place"
+  (
+    cd "${3:-$HOME}" 2>/dev/null || cd
+    model=$(jq -r 'select(.type=="assistant") | .message.model // empty' "$4" | tail -1)
+    SLURM_WATCH_INNER=1 claude -p --resume "$2" ${model:+--model "$model"} -- "$msg" >"$EV/$5.resume.log" 2>&1 </dev/null
+    notify "Agent handled job $5" "$(tail -c 180 "$EV/$5.resume.log" | tr '\n' ' ')"
+  ) &
+}
+
+AGY_DIR=${ANTIGRAVITY_APP_DATA_DIR:-$HOME/.gemini/antigravity-cli}
+agy_open() { lsof -t "$AGY_DIR/presence/$1.lock" &>/dev/null; } # an open CLI holds its conversation lock
+
+resume_agy() { # sid cwd transcript jobid: continue a closed Antigravity conversation headlessly
+  local msg model
+  msg="$HEADER"$'\n'"$(take "$1")"
+  [ -n "${msg#"$HEADER"$'\n'}" ] || return 0
+  log "$4: resuming closed agy $1 in place"
+  (
+    cd "${2:-$HOME}" 2>/dev/null || cd
+    model=$(jq -r 'select(.type=="PLANNER_RESPONSE") | .model // empty' "$3" 2>/dev/null | tail -1)
+    SLURM_WATCH_INNER=1 agy --conversation "$1" ${model:+--model "$model"} -p "$msg" >"$EV/$4.resume.log" 2>&1 </dev/null
+    notify "Antigravity handled job $4" "$(tail -c 180 "$EV/$4.resume.log" | tr '\n' ' ')"
+  ) &
+}
+
+# ---------- Slurm side (runs remotely via bash -l -s) ----------
+remote() {
+  cat <<'R'
+me=$(whoami); since=$1; stall=${2:-20}
+squeue -h -u "$me" -o '%i|%T|%S|%Z|%E' 2>/dev/null | awk -F'|' '
+  { n++; print "@@QJOB " $1 "|" $4 "|" $5 }
+  $2=="RUNNING"||$2=="COMPLETING" { r++; if ($3>s) s=$3 }
+  END { print "@@ACTIVE " n+0; print "@@RUNNING " r+0; print "@@START " s }'
+# Report dev-QoS blockage in the same query; the owner decides whether to switch QoS.
+squeue -h -u "$me" -t PD -o '%i|%j|%q|%r' 2>/dev/null |
+while IFS='|' read -r id name qos reason; do
+  [[ "$qos" == *-dev && "$reason" == QOSGrpGRES ]] && echo "@@QOS $id|$name|$qos|$reason"
+done
+# stall check: a RUNNING job whose stdout has not changed for $stall min may be hung (Slurm can't tell)
+for id in $(squeue -h -u "$me" -t R -o %i 2>/dev/null); do
+  info=$(scontrol show job -o "$id" 2>/dev/null)
+  so=$(sed -n 's/.* StdOut=\([^ ]*\).*/\1/p' <<<"$info"); jn=$(sed -n 's/.* JobName=\([^ ]*\).*/\1/p' <<<"$info")
+  rt=$(sed -n 's/.* RunTime=\([^ ]*\).*/\1/p' <<<"$info")
+  [ -f "$so" ] || continue
+  age=$(( $(date +%s) - $(stat -c %Y "$so") ))
+  (( age >= stall * 60 )) || continue
+  echo "@@STALL $id|$jn|$((age / 60))|$rt|$so"; tail -n 40 "$so" | cut -c1-400; echo "@@END"
+done
+fmt=JobID,JobName%80,Account,Partition,State,ExitCode,Elapsed,End,WorkDir%500
+sacct -n -P -X -j 1 -o StdOut%10 &>/dev/null && fmt+=,StdOut%500,StdErr%500
+sacct -X -n -P -u "$me" -S "$since" -E now -s CD,F,TO,OOM,NF,CA,PR,BF,DL -o "$fmt" 2>/dev/null |
+while IFS='|' read -r id name acct part state ec el end wd out err; do
+  [ -n "$id" ] || continue
+  echo "@@JOB $id|$name|$acct|$part|$state|$ec|$el|$end|$wd"
+  [[ $state == COMPLETED* ]] && continue
+  jid=${id%%_*} idx=; [[ $id == *_* ]] && idx=${id#*_}
+  files=()
+  for p in ${out:+"$out"} ${err:+"$err"}; do
+    p=${p//%j/$jid}; p=${p//%A/$jid}; p=${p//%a/$idx}; p=${p//%x/$name}; p=${p//%u/$me}
+    [[ $p == /* ]] || p=$wd/$p; [ -f "$p" ] && files+=("$p")
+  done
+  [ ${#files[@]} -gt 0 ] || mapfile -t files < <(find "$wd" -maxdepth 2 -type f -name "*$jid*" -mmin -4320 2>/dev/null | head -4)
+  printf '%s\n' "${files[@]}" | sort -u | while read -r f; do
+    [ -n "$f" ] && { echo "@@FILE $f"; tail -n 80 "$f" | cut -c1-400; echo "@@END"; }
+  done
+done
+echo "@@DONE"
+R
+}
+
+# ---------- connection + circuit breaker ----------
+connect() {
+  "${SSH[@]}" -O check "$HOST" &>/dev/null && return
+  log "no master; dialing once"
+  "${SSH[@]}" -o ControlMaster=yes -o ControlPersist=2h -fN "$HOST" >>"$D/watch.log" 2>&1
+}
+TS_BIN=${SLURM_WATCH_TAILSCALE:-/Applications/Tailscale.app/Contents/MacOS/Tailscale}
+TS_HOP=${SLURM_WATCH_TAILSCALE_HOP:-}
+hop_up() { # optional first-hop check in Tailscale: local query, never dials; unset or unknown counts as up
+  local o
+  [ -n "$TS_HOP" ] && [ -x "$TS_BIN" ] || return 0
+  o=$("$TS_BIN" status --json 2>/dev/null | jq -r --arg hop "$TS_HOP" '[.Peer[] | select(.HostName==$hop) | .Online][0] | if . == null then "" else tostring end' 2>/dev/null)
+  [ "$o" != false ]
+}
+fail() {
+  local n=$(($(get fails 0) + 1)) wait
+  put fails $n
+  log "check failed ($n/3): $1"
+  if [ -f "$D/TRIPPED" ]; then # a recovery probe failed: stay tripped, back off 15, 30, 60 min
+    wait=$(get recover_step 900)
+    put recover_step $((wait * 2 > 3600 ? 3600 : wait * 2))
+    put recover_due $(($(now) + wait))
+    log "recovery probe failed; next probe in $(hms "$wait")"
+  elif ((n >= 3)); then
+    put TRIPPED "$(date '+%F %T')"
+    put recover_step 1800
+    put recover_due $(($(now) + 900))
+    log "TRIPPED; auto-recovery probe in 15m"
+    notify "slurm-agent-watch tripped" "3 failed checks on $HOST; it retries on its own every 15-60 min"
+    echo "- [slurm-agent-watch] TRIPPED after 3 failed checks ($1). Job state on $HOST unknown until it recovers: it probes again on its own (15, 30, 60 min) and replays missed job ends when it does. Do not reconnect in a loop yourself; if it persists for hours, diagnose the SSH path to $HOST and report to the user." >>"$D/inbox/_any"
+  else # spaced retries instead of three dials in 90 s: 1, 2 min
+    put next_due $(($(now) + 60 * (1 << (n - 1)) - 15))
+  fi
+  exit 1
+}
+
+# ---------- event ingestion ----------
+ingest() { # remote output on stdin -> event files + messages; prints number of new events
+  local line id name acct part state ec el end wd qos reason dep f="" n sid ev=() st=() blocked=() qjobs=() new=0 own
+  while IFS= read -r line; do
+    case $line in
+    "@@QJOB "*)
+      IFS='|' read -r id wd dep <<<"${line#@@QJOB }"
+      f=""
+      qjobs+=("$id|$wd|$dep")
+      own=$(owner "$id")
+      [ -n "$own" ] && record_wd "$wd" "$own"
+      ;;
+    "@@JOB "*)
+      IFS='|' read -r id name acct part state ec el end wd <<<"${line#@@JOB }"
+      f=""
+      own=$(owner "$id")
+      [ -n "$own" ] && record_wd "$wd" "$own"
+      [ -e "$EV/$id.md" ] && continue
+      f=$EV/$id.md
+      new=$((new + 1))
+      ev+=("$id|$name|$state|$ec|$el|$wd")
+      printf '# Slurm job %s (%s): %s\n\n- host: %s  account: %s  partition: %s\n- exit: %s  elapsed: %s  end: %s\n- workdir: %s\n' \
+        "$id" "$name" "$state" "$HOST" "$acct" "$part" "$ec" "$el" "$end" "$wd" >"$f"
+      printf '%s\t%s\t%s\t%s\t%s\n' "$(date '+%F %T')" "$id" "$name" "$state" "$ec" >>"$D/events.log"
+      ;;
+    "@@QOS "*)
+      IFS='|' read -r id name qos reason <<<"${line#@@QOS }"
+      f=""
+      [ -e "$EV/$id.qos.md" ] && continue
+      blocked+=("$id|$name|$qos|$reason")
+      ;;
+    "@@STALL "*)
+      IFS='|' read -r id name n el wd <<<"${line#@@STALL }"
+      f=""
+      [ -e "$EV/$id.stall.md" ] && continue # once per job
+      f=$EV/$id.stall.md
+      st+=("$id|$name|$n|$el")
+      printf '# Slurm job %s (%s): RUNNING, log silent %s min\n\n- host: %s  runtime: %s\n- log: %s\n\n```\n' "$id" "$name" "$n" "$HOST" "$el" "$wd" >"$f"
+      printf '%s\t%s\t%s\t%s\t%s\n' "$(date '+%F %T')" "$id" "$name" "STALLED?" "silent ${n}m" >>"$D/events.log"
+      ;;
+    "@@FILE "*) [ -n "$f" ] && printf '\n## %s\n```\n' "${line#@@FILE }" >>"$f" ;;
+    "@@END") [ -n "$f" ] && echo '```' >>"$f" ;;
+    @@*) ;;
+    *) [ -n "$f" ] && echo "$line" >>"$f" ;;
+    esac
+  done
+  # Propagate ownership along dependency chains (wrapper scripts often print only the last job ID).
+  local changed=1 qline qid qwd qdep dep_id
+  while ((changed)); do
+    changed=0
+    for qline in ${qjobs[@]+"${qjobs[@]}"}; do
+      IFS='|' read -r qid qwd qdep <<<"$qline"
+      own=$(owner "$qid")
+      [ -n "$own" ] || continue
+      for dep_id in $(grep -oE '[0-9]{6,7}' <<<"$qdep"); do
+        if [ -z "$(owner "$dep_id")" ]; then
+          printf '%s\n' "$own" >"$D/owners/$dep_id"
+          log "job $dep_id inherited owner $(cut -f1,2 <<<"$own" | tr '\t' ' ') via dependency from $qid"
+          changed=1
+        fi
+      done
+    done
+  done
+  # Infer owner from WorkDir only when a single session unambiguously owns recent jobs there.
+  for qline in ${qjobs[@]+"${qjobs[@]}"}; do
+    IFS='|' read -r qid qwd qdep <<<"$qline"
+    [ -z "$(owner "$qid")" ] || continue
+    own=$(infer_owner_by_wd "$qwd")
+    if [ -n "$own" ]; then
+      printf '%s\n' "$own" >"$D/owners/${qid%%_*}"
+      log "job $qid inferred owner $(cut -f1,2 <<<"$own" | tr '\t' ' ') via workdir $qwd"
+    fi
+  done
+  for line in ${ev[@]+"${ev[@]}"}; do
+    IFS='|' read -r id name state ec el wd <<<"$line"
+    [ -z "$(owner "$id")" ] || continue
+    own=$(infer_owner_by_wd "$wd")
+    if [ -n "$own" ]; then
+      printf '%s\n' "$own" >"$D/owners/${id%%_*}"
+      log "job $id inferred owner $(cut -f1,2 <<<"$own" | tr '\t' ' ') via workdir $wd"
+    fi
+  done
+  for line in ${ev[@]+"${ev[@]}"}; do # after all log tails are written
+    IFS='|' read -r id name state ec el wd <<<"$line"
+    if [[ $state == COMPLETED* ]]; then
+      notify "Slurm job finished" "$id $name completed ($el)"
+      deliver "$id" "$(msg_done "$id" "$name" "$el")"
+    elif [[ $state == TIMEOUT* ]]; then # short resumable jobs time out by design: not a crash
+      notify "Slurm job hit its time limit" "$id $name: TIMEOUT ($el)"
+      deliver "$id" "$(msg_timeout "$id" "$name" "$el")"
+    elif [[ $state == CANCELLED* ]]; then
+      notify "Slurm job cancelled" "$id $name: $state"
+      deliver "$id" "$(msg_cancel "$id" "$name" "$ec")"
+    else
+      notify "Slurm job $state" "$id $name: $state exit $ec"
+      sid=$(owner "$id" | cut -f2)
+      n=$([ -n "$sid" ] && fixes "$sid" || echo 0)
+      if ((n > MAX_FIXES)); then
+        deliver "$id" "$(msg_repeated_crash "$id" "$name" "$state" "$ec" "$n")"
+      else deliver "$id" "$(msg_crash "$id" "$name" "$state" "$ec")"; fi
+    fi
+  done
+  for line in ${st[@]+"${st[@]}"}; do
+    IFS='|' read -r id name n el <<<"$line"
+    log "stall: $id $name silent ${n}m"
+    notify "Slurm job may be hung" "$id $name: no log output for ${n} min"
+    deliver "$id" "$(msg_stall "$id" "$name" "$n" "$el")"
+  done
+  for line in ${blocked[@]+"${blocked[@]}"}; do
+    IFS='|' read -r id name qos reason <<<"$line"
+    [ -n "$(owner "$id")" ] || continue
+    printf '# Slurm job %s (%s): pending on %s under %s\n' "$id" "$name" "$reason" "$qos" >"$EV/$id.qos.md"
+    deliver "$id" "[slurm-agent-watch] Owned job $id ($name) on $HOST ($ACCOUNT) is pending on $reason under QoS $qos (shared QoS GPU cap is full). Check queue policy before switching QoS or partition. Event: $EV/$id.qos.md."
+  done
+  echo "$new"
+}
+
+# ---------- scheduling ----------
+hms() { (($1 < 60)) && echo "${1}s" || echo "$(($1 / 60))m"; }
+schedule() { # queued running newest_start(ISO, cluster tz; may be empty) -> prints next step
+  local q=${1:-0} r=${2:-0} start=0 previous_start current due start_check step secs
+  previous_start=$(get last_start 0)
+  [ -n "$3" ] && start=$(TZ="$CLUSTER_TZ" date -j -f '%Y-%m-%dT%H:%M:%S' "$3" +%s 2>/dev/null || echo 0)
+  if ((start > previous_start)); then
+    put last_start "$start"
+    put step 2
+    previous_start=$start
+  fi
+  if ((r == 0)); then # all queued: 30 s, 1, 2, 4, 8, 15 min cap; restarts on arm or after a running phase
+    secs=$(get qstep 30)
+    put qstep $((secs * 2 > 900 ? 900 : secs * 2))
+  else # something running: 2, 4, 8 .. 30 min (cap keeps stall detection timely)
+    step=$(get step 2)
+    put step $((step * 2 > 30 ? 30 : step * 2))
+    put qstep 30
+    secs=$((step * 60))
+  fi
+  current=$(now)
+  due=$((current + secs - 15)) # launchd ticks every 30 s
+  start_check=$((previous_start + 300))
+  if ((q > 0 && current < start_check && start_check < due)); then
+    due=$start_check
+    secs=$((due - current))
+  fi
+  put next_due "$due"
+  step=$(hms "$secs")
+  if ((q == 0)); then
+    rm -f "$D/armed"
+    "${SSH[@]}" -O exit "$HOST" &>/dev/null
+    log "nothing queued; disarmed"
+  fi
+  echo "$step"
+}
+
+lock() {
+  if ! mkdir "$D/lock.d" 2>/dev/null; then
+    kill -0 "$(get lock.d/pid 0)" 2>/dev/null && exit 0
+    log "removing stale lock"
+    rm -rf "$D/lock.d"
+    mkdir "$D/lock.d" || exit 0
+  fi
+  put lock.d/pid $$
+  trap 'rm -rf "$D/lock.d"' EXIT INT TERM HUP PIPE
+}
+
+poll() {
+  lock
+  retry_codex
+  [ -f "$D/armed" ] || exit 0
+  if [ -f "$D/TRIPPED" ]; then
+    [ -n "${SLURM_WATCH_FORCE:-}" ] || (($(now) >= $(get recover_due 0))) || exit 0
+    if ! hop_up; then # path is down: wait without dialing, look again in 5 min
+      put recover_due $(($(now) + 300))
+      [ "$(get hop_down_logged 0)" = 1 ] || { log "tripped; $TS_HOP offline in Tailscale, not dialing"; put hop_down_logged 1; }
+      exit 0
+    fi
+    put hop_down_logged 0
+    log "tripped; path online, one recovery probe"
+  else
+    [ -n "${SLURM_WATCH_FORCE:-}" ] || (($(now) >= $(get next_due 0))) || exit 0
+  fi
+  connect || fail "could not open connection"
+  local since out new
+  since=$(get since "$(cluster_time -1H)")
+  out=$(remote | "${SSH[@]}" -o ControlMaster=no "$HOST" bash -l -s -- "$since" "${SLURM_WATCH_STALL_MIN:-20}" 2>>"$D/watch.log")
+  grep -q '^@@DONE' <<<"$out" || fail "query incomplete"
+  if [ -f "$D/TRIPPED" ]; then
+    log "recovered from trip of $(get TRIPPED ?)"
+    notify "slurm-agent-watch recovered" "$HOST reachable again; replaying job ends since the last good check"
+    rm -f "$D/TRIPPED" "$D/recover_due" "$D/recover_step"
+  fi
+  put fails 0
+  put last_ok "$(date '+%F %T')"
+  put since "$(cluster_time -15M)" # 15 min overlap, dedup by job id
+  field() { sed -n "s/^@@$1 *//p" <<<"$out"; }
+  new=$(ingest <<<"$out")
+  log "ok: $new new, $(field ACTIVE) queued, $(field RUNNING) running; next in $(schedule "$(field ACTIVE)" "$(field RUNNING)" "$(field START)")"
+}
+
+arm() {
+  # Explicit registration also works when a tool wrapper hides sbatch from hooks.
+  local job sid="${CODEX_THREAD_ID:-${CODEX_SESSION_ID:-}}" agent=codex tr="" existing
+  if [[ -n "${ANTIGRAVITY_CONVERSATION_ID:-}" ]]; then
+    sid=$ANTIGRAVITY_CONVERSATION_ID agent=agy
+    tr=$AGY_DIR/brain/$sid/.system_generated/logs/transcript_full.jsonl
+    agy_note # from an Antigravity tool shell: also save how to wake this conversation
+  fi
+  if (( $# )); then
+    [[ -n "$sid" ]] || { echo 'arm JOBID needs CODEX_THREAD_ID or ANTIGRAVITY_CONVERSATION_ID' >&2; return 2; }
+    for job in "$@"; do
+      [[ "$job" =~ ^[0-9]{6,7}(_[0-9]+)?$ ]] || { echo "invalid job ID: $job" >&2; return 2; }
+      existing=$(owner "$job")
+      [[ -z "$existing" || "$(cut -f2 <<<"$existing")" == "$sid" ]] || {
+        echo "job $job already belongs to another session" >&2; return 2;
+      }
+    done
+    for job in "$@"; do
+      printf '%s\t%s\t%s\t%s\n' "$agent" "$sid" "$tr" "$PWD" >"$D/owners/${job%%_*}"
+      log "job $job explicitly owned by $agent $sid"
+    done
+  fi
+  touch "$D/armed"
+  put step 2
+  put qstep 30
+  put next_due $(($(now) + 30))
+  [ -f "$D/since" ] || put since "$(cluster_time -1H)"
+  log armed
+  echo "slurm-agent-watch armed"
+}
+
+# ---------- agent hooks ----------
+hook() { # Codex automatic hooks peek; explicit pickup acknowledges receipt
+  local sid msgs input event provider=${1:-}
+  input=$(cat)
+  sid=$(jq -r '.session_id // empty' <<<"$input" 2>/dev/null)
+  event=$(jq -r '.hook_event_name // .hookEventName // empty' <<<"$input" 2>/dev/null)
+  if [[ "$provider" == agy ]]; then # Antigravity SessionStart/PreInvocation: camelCase, injectSteps out
+    sid=$(jq -r '.conversationId // empty' <<<"$input" 2>/dev/null)
+    msgs=$(
+      if [ -n "$sid" ]; then take "$sid"; take "$sid.queueing"; fi
+      take _any
+    )
+    if [ -n "$msgs" ]; then
+      jq -n --arg m "$HEADER"$'\n'"$msgs" '{injectSteps:[{systemMessage:{systemMessage:$m}}]}'
+    else echo '{}'; fi
+    return 0
+  fi
+  if [[ -z "$provider" && -n "$event" && -f "$D/codex_queue/$sid" ]]; then provider=codex; fi
+  if [[ "$provider" == codex ]]; then
+    event=${event:-UserPromptSubmit}
+    msgs=$([ -z "$sid" ] || cat "$D/inbox/$sid" "$D/inbox/$sid.queueing" 2>/dev/null)
+    if [[ -n "$msgs" ]]; then
+      jq -n --arg event "$event" --arg context "$HEADER"$'\n'"$msgs" \
+        '{hookSpecificOutput:{hookEventName:$event,additionalContext:$context}}'
+    fi
+    return 0
+  fi
+  msgs=$(
+    if [ -n "$sid" ]; then take "$sid"; take "$sid.queueing"; fi
+    take _any
+  )
+  [ -n "$msgs" ] && printf '%s\n%s\n' "$HEADER" "$msgs"
+  return 0
+}
+
+hook_wait() { # Stop hook, asyncRewake: sleep while this session has jobs out; exit 2 wakes it
+  local sid msgs
+  sid=$(jq -r '.session_id // empty' 2>/dev/null)
+  [ -n "$sid" ] || return 0
+  [ -f "$D/armed" ] || [ -s "$D/inbox/$sid" ] || return 0
+  local prev
+  prev=$(get "waiters/$sid")
+  [ -n "$prev" ] && [ "$prev" != $$ ] && kill "$prev" 2>/dev/null
+  put "waiters/$sid" $$ # one waiter per session
+  log "waiter $$ start ${sid:0:8}"
+  trap 'log "waiter $$ killed ${sid:0:8}"; exit 0' TERM INT HUP
+  local o jb out start_ts=$(now)
+  while [ "$(get "waiters/$sid")" = $$ ]; do
+    msgs=$(take "$sid")
+    [ -n "$msgs" ] && {
+      log "waiter $$ wakes ${sid:0:8}"
+      printf '%s\n%s\n' "$HEADER" "$msgs" >&2
+      exit 2
+    }
+    [ -f "$D/armed" ] || {
+      log "waiter $$ done ${sid:0:8}: disarmed"
+      return 0
+    }
+    # count this session's jobs without an event yet (no `| grep -q`: under pipefail its early
+    # exit SIGPIPEs the loop and made the waiter quit while jobs were still out)
+    out=0
+    for o in $(grep -lsF "$sid" "$D"/owners/* 2>/dev/null); do
+      jb=$(basename "$o")
+      [[ "$jb" =~ ^[0-9]{6,7}$ ]] || continue
+      [ -e "$EV/$jb.md" ] || out=$((out + 1))
+    done
+    if ((out == 0)); then
+      # Give launchd's next poll (~30 s) a chance to infer dependency/workdir owners before exiting.
+      if (($(now) - start_ts < 45)); then
+        sleep 15
+        continue
+      fi
+      log "waiter $$ done ${sid:0:8}: no jobs out"
+      return 0
+    fi
+    sleep 20 # local only: no network
+  done
+  log "waiter $$ replaced ${sid:0:8}"
+}
+
+agy_note() { # run inside an Antigravity tool shell: remember how to reach its CLI's local server
+  local sid=${ANTIGRAVITY_CONVERSATION_ID:-}
+  [ -n "$sid" ] && [ -n "${ANTIGRAVITY_LS_ADDRESS:-}" ] && [ -n "${ANTIGRAVITY_CSRF_TOKEN:-}" ] || return 0
+  mkdir -p "$D/agy_ls"
+  (umask 077; printf 'ANTIGRAVITY_LS_ADDRESS=%q\nANTIGRAVITY_CSRF_TOKEN=%q\n' "$ANTIGRAVITY_LS_ADDRESS" "$ANTIGRAVITY_CSRF_TOKEN" >"$D/agy_ls/$sid.env.$$" &&
+    mv "$D/agy_ls/$sid.env.$$" "$D/agy_ls/$sid.env")
+}
+
+hook_pretool_agy() { # PreToolUse: prefix a Slurm sbatch with `slurm-agent-watch agy-note`, the only way to learn
+  # the CLI's server address + CSRF token (hooks don't get them; tool shells do), so the job end can wake it
+  local in cmd
+  in=$(cat)
+  cmd=$(jq -r '.toolCall.args.CommandLine // "" | tostring' <<<"$in" 2>/dev/null)
+  if [[ ( $cmd == *sbatch* || $cmd == *_submit* ) && ( -z "$HOST_PATTERN" || $cmd =~ $HOST_PATTERN ) && $cmd != *"slurm-agent-watch agy-note"* ]]; then
+    jq -n --arg c "$SELF_BIN agy-note >/dev/null 2>&1; $cmd" '{decision:"allow", overwrite:{CommandLine:$c}}'
+  fi
+}
+
+agy_wake() { # sid jobid: hand the inbox to an open, idle-or-busy Antigravity CLI via agentapi send-message
+  local f=$D/agy_ls/$1.env msgs out ANTIGRAVITY_LS_ADDRESS ANTIGRAVITY_CSRF_TOKEN
+  [ -s "$f" ] && [ -s "$D/inbox/$1" ] || return 1
+  . "$f"
+  export ANTIGRAVITY_LS_ADDRESS ANTIGRAVITY_CSRF_TOKEN
+  msgs=$(cat "$D/inbox/$1")
+  if out=$(timeout 20 "$AGY_DIR/bin/agentapi" send-message --title="slurm-agent-watch: job $2" "$1" "$HEADER"$'\n'"$msgs" 2>&1) &&
+     jq -e '.response.sendMessage and (.error // "" | length == 0)' <<<"$out" >/dev/null 2>&1; then
+    take "$1" >/dev/null
+    log "$2: woke open agy $1 via agentapi send-message"
+    return 0
+  fi
+  log "$2: agentapi send-message to agy $1 failed (stale server/token?): $(tr '\n' ' ' <<<"$out" | cut -c1-200)"
+  return 1
+}
+
+hook_posttool_agy() { # Antigravity PostToolUse JSON: no tool output in it, so read the step from the transcript
+  local in=$1 cmd sid tr cwd step ids j existing
+  cmd=$(jq -r '.toolCall.args.CommandLine // "" | tostring' <<<"$in" 2>/dev/null)
+  [[ ( $cmd == *sbatch* || $cmd == *_submit* ) && ( -z "$HOST_PATTERN" || $cmd =~ $HOST_PATTERN ) ]] || return 0
+  IFS=$'\t' read -r sid tr cwd step <<<"$(jq -r '[.conversationId // "", .transcriptPath // "", .cwd // "", (.stepIdx // "" | tostring)] | @tsv' <<<"$in")"
+  if [[ -z "$sid" || ! "$step" =~ ^[0-9]+$ ]]; then
+    arm >/dev/null
+    log "Antigravity submission hook did not supply a conversation and step"
+    return 0
+  fi
+  local raw
+  raw=$({
+    jq -r --arg s "$step" 'select((.step_index | tostring)==$s) | .content | tostring' "$tr" 2>/dev/null
+    cat "$AGY_DIR/brain/$sid/.system_generated/steps/$step/output.txt" 2>/dev/null
+  } | tr -d '\r')
+  ids=$({
+    sed -nE 's/.*Submitted batch job[[:blank:]]+([0-9]{6,7})([^0-9].*)?$/\1/p' <<<"$raw"
+    if ! grep -qE "Submitted batch job[[:blank:]]+[0-9]{6,7}" <<<"$raw"; then
+      tr -s '[:space:]' '\n' <<<"$raw" | sed -nE 's/^([[:alpha:]_][[:alnum:]_.-]*=)?([0-9]{6,7})(;[[:alnum:]_.-]+)?$/\2/p'
+    fi
+  } | sort -u)
+  for j in $ids; do
+    existing=$(owner "$j")
+    if [[ -n "$existing" && "$(cut -f2 <<<"$existing")" != "$sid" ]]; then
+      log "job $j already has another owner; ignoring Antigravity submission output"
+      continue
+    fi
+    printf 'agy\t%s\t%s\t%s\n' "$sid" "$tr" "$cwd" >"$D/owners/$j"
+    log "job $j owned by agy $sid"
+  done
+  arm >/dev/null
+  [ -n "$ids" ] || log "agy $sid: Slurm sbatch seen but no job id in step $step output; armed without owner"
+}
+
+hook_posttool() { # agent; stdin = hook JSON
+  local in cmd out ids sid j existing
+  in=$(cat)
+  if [[ "$1" == agy ]]; then hook_posttool_agy "$in"; echo '{}'; return 0; fi
+  cmd=$(jq -r '(.tool_input.command // .tool_input.cmd // "") | if type=="array" then join(" ") else tostring end' <<<"$in" 2>/dev/null)
+  [[ ( $cmd == *sbatch* || $cmd == *_submit* ) && ( -z "$HOST_PATTERN" || $cmd =~ $HOST_PATTERN ) ]] || return 0
+  out=$(jq -r '.tool_response.stdout // .tool_response // "" | tostring' <<<"$in" 2>/dev/null)
+  ids=$({
+    grep -oE "Submitted batch job [0-9]{6,7}" <<<"$out" | awk '{print $4}'
+    # fallback: sbatch output filtered down to bare ids (e.g. --parsable inside a wrapper script,
+    # possibly space-joined by `tr '\n' ' '` or followed by `squeue`) -> standalone 6-7 digit job ids
+    if ! grep -qE "Submitted batch job [0-9]{6,7}" <<<"$out"; then
+      tr -s '[:space:]' '\n' <<<"$out" | sed -nE 's/^([0-9]{6,7})(;[[:alnum:]_.-]+)?$/\1/p'
+    fi
+    [[ $cmd == *--parsable* ]] && grep -oE '^[0-9]{6,7}(;[[:alnum:]_.-]+)?' <<<"$out" | grep -oE '^[0-9]{6,7}'
+  } | sort -u)
+  sid=$(jq -r '.session_id // empty' <<<"$in" 2>/dev/null)
+  [[ -n "$ids" && -n "$sid" ]] || return 0
+  for j in $ids; do
+    existing=$(owner "$j")
+    if [[ -n "$existing" && "$(cut -f2 <<<"$existing")" != "$sid" ]]; then
+      log "job $j already has another owner; ignoring $1 submission output"
+      continue
+    fi
+    jq -r --arg a "$1" '[$a, .session_id // "", .transcript_path // "", .cwd // ""] | @tsv' <<<"$in" >"$D/owners/$j"
+    log "job $j owned by $1 $sid"
+  done
+  arm >/dev/null
+}
+
+status() {
+  printf 'host:    %s\narmed:   %s\ntripped: %s\nlast ok: %s   fails: %s\nnext:    %s  (next step: running %sm / all-queued %s)\npending: %s message(s)\n' \
+    "$HOST" "$([ -f "$D/armed" ] && echo yes || echo no)" "$(get TRIPPED no)" "$(get last_ok never)" "$(get fails 0)" \
+    "$([ -f "$D/armed" ] && date -r "$(get next_due 0)" '+%T' || echo -)" "$(get step -)" "$(hms "$(get qstep 30)")" \
+    "$(cat "$D"/inbox/* 2>/dev/null | grep -c .)"
+  local heartbeats=0 f
+  for f in "$D"/heartbeats/*; do [ ! -f "$f" ] || heartbeats=$((heartbeats + 1)); done
+  printf 'Codex native queue delivery; heartbeat backups: %s (no cache TTL)\n' "$heartbeats"
+  tail -3 "$D/watch.log" 2>/dev/null || :
+}
+
+# ---------- CLI ----------
+[ -n "${SLURM_WATCH_INNER:-}" ] && [ "${1:-}" = hook-wait ] && exit 0 # headless resumes never idle-wait
+case ${1:-} in
+poll) poll ;;
+arm) shift; arm "$@" ;;
+reset)
+  rm -f "$D/TRIPPED" "$D/recover_due" "$D/recover_step"
+  put fails 0
+  log reset
+  echo "breaker reset"
+  ;;
+status) status ;;
+events) tail -n "${2:-20}" "$D/events.log" 2>/dev/null ;;
+show) cat "$EV/$2.md" 2>/dev/null ;;
+hook) hook "${2:-}" ;;
+hook-wait) hook_wait ;;
+hook-posttool) hook_posttool "${2:-claude}" ;;
+hook-pretool) hook_pretool_agy ;;
+agy-note) agy_note ;;
+*)
+  sed -n '2,23p' "$0"
+  exit 1
+  ;;
+esac

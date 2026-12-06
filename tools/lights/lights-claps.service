@@ -1,0 +1,19 @@
+[Unit]
+Description=Double-clap toggle for the room lights (audio stays in memory)
+After=lights.service
+Wants=lights.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/apps/lights
+# --debug logs each sharp sound's numbers and verdict to the journal (never audio), for tuning misses.
+ExecStart=%h/apps/lights/lightsd claps --debug
+Restart=on-failure
+RestartSec=5
+Environment=GOMAXPROCS=1 GOMEMLIMIT=8MiB
+Nice=10
+MemoryHigh=16M
+MemoryMax=24M
+
+[Install]
+WantedBy=default.target

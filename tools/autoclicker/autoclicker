@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""CLI autoclicker. Backspace toggles pause/unpause, ctrl+c quits."""
+import argparse
+import threading
+import time
+
+from pynput.keyboard import Key, Listener
+from pynput.mouse import Button, Controller
+
+p = argparse.ArgumentParser(description="Autoclicker: backspace pauses/unpauses, ctrl+c quits.")
+p.add_argument("delay", nargs="?", type=float, default=1.0, help="seconds between clicks (default: 1)")
+p.add_argument("-b", "--button", default="left", choices=["left", "right", "middle"])
+args = p.parse_args()
+
+mouse = Controller()
+button = getattr(Button, args.button)
+running = threading.Event()
+quitting = threading.Event()
+
+
+def status():
+    print(f"\r{'CLICKING' if running.is_set() else 'PAUSED  '} (delay {args.delay}s) ", end="", flush=True)
+
+
+def on_press(key):
+    if key == Key.backspace:
+        running.clear() if running.is_set() else running.set()
+        status()
+
+
+def clicker():
+    while not quitting.is_set():
+        if not running.wait(timeout=0.1):
+            continue
+        if quitting.is_set():
+            break
+        mouse.click(button)
+        time.sleep(args.delay)
+
+
+print("backspace = pause/unpause, ctrl+c = quit")
+status()
+t = threading.Thread(target=clicker, daemon=True)
+t.start()
+try:
+    # macOS disables the event tap when focus changes; restart until we really quit.
+    while not quitting.is_set():
+        with Listener(on_press=on_press) as listener:
+            listener.join()
+        if not quitting.is_set():
+            time.sleep(0.2)
+except KeyboardInterrupt:
+    pass
+finally:
+    quitting.set()
+    running.set()
+print("\nbye")

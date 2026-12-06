@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# shellcheck disable=SC1091
+source "$(cd "$(dirname "$0")" && pwd)/common.sh"
+
+[ "$#" -ge 1 ] || die "usage: relay-pull JOB_ID [--force]"
+job_id="$1"
+force_pull=0
+[ "${2:-}" = "--force" ] && force_pull=1
+
+job_exists "$job_id" || die "unknown job: $job_id"
+read_job_meta "$job_id"
+
+target_job_dir="$(remote_job_dir "$job_id")"
+local_result_dir="$(job_result_dir "$job_id")"
+mkdir -p "$local_result_dir/logs" "$local_result_dir/meta" "$local_result_dir/outputs"
+
+if ! ssh "$REMOTE_SSH_TARGET" "test -d $(shell_quote "$target_job_dir")" >/dev/null 2>&1; then
+  printf 'outputs_synced=cached\n'
+  exit 0
+fi
+
+rsync -az -e ssh "${REMOTE_SSH_TARGET}:${target_job_dir}/logs/" "${local_result_dir}/logs/" || true
+rsync -az -e ssh "${REMOTE_SSH_TARGET}:${target_job_dir}/meta/" "${local_result_dir}/meta/" || true
+
+remote_size_mb="$(ssh "$REMOTE_SSH_TARGET" "du -sm $(shell_quote "${target_job_dir}/outputs") 2>/dev/null | awk '{print \$1}'" || true)"
+remote_size_mb="${remote_size_mb:-0}"
+
+if [ "$force_pull" -eq 1 ] || [ "$remote_size_mb" -le "$RESULTS_MAX_MB" ]; then
+  rsync -az -e ssh "${REMOTE_SSH_TARGET}:${target_job_dir}/outputs/" "${local_result_dir}/outputs/" || true
+  printf 'outputs_synced=%s\n' "$remote_size_mb"
+else
+  printf 'outputs_skipped_mb=%s\n' "$remote_size_mb"
+fi

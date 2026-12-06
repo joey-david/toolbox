@@ -1,0 +1,18 @@
+[Unit]
+Description=Room lights panel and API on the local network (port 24810)
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/apps/lights
+ExecStart=%h/apps/lights/lightsd serve --host 0.0.0.0 --port 24810
+Restart=on-failure
+RestartSec=2
+# One OS thread runs Go code (the work is all waiting on the network); the GC keeps the heap small.
+Environment=GOMAXPROCS=1 GOMEMLIMIT=12MiB
+Nice=5
+MemoryHigh=24M
+MemoryMax=32M
+
+[Install]
+WantedBy=default.target

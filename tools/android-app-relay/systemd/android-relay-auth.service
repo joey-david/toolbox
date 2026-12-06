@@ -1,0 +1,12 @@
+[Unit]
+Description=Android App Relay web login and lifecycle controller
+After=network.target
+
+[Service]
+EnvironmentFile=/etc/android-relay-auth.env
+ExecStart=/usr/bin/python3 /usr/local/libexec/relay-auth.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,9 @@
+[Unit]
+Description=Rebuild the private audiobook podcast feed from ~/audiobooks
+
+[Service]
+Type=oneshot
+Environment=FEED_BASE_URL=https://example.com/audiobooks
+ExecStart=/usr/bin/python3 %h/audiobook-feed/build_feed.py
+Nice=10
+IOSchedulingClass=idle

@@ -1,0 +1,20 @@
+[Unit]
+Description=Self-hosted PIN-gated Kanban board
+
+[Service]
+Type=simple
+Environment=KANBAN_STORAGE=%h/.local/share/kanban
+WorkingDirectory=%h/kanban-server
+ExecStart=/usr/bin/python3 %h/kanban-server/server.py --bind 127.0.0.1 --port 6086
+Restart=on-failure
+RestartSec=2
+MemoryHigh=96M
+MemoryMax=128M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.local/share/kanban
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target

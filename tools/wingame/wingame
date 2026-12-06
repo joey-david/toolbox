@@ -1,0 +1,445 @@
+#!/bin/bash
+# wingame — install and play Windows games on this Mac.
+# Engines: Apple Game Porting Toolkit (Wine + D3DMetal) or Wine Staging + MoltenVK, via Rosetta 2.
+# Each game gets its own sandboxed Windows environment in ~/Games/<name>/prefix
+# and a double-clickable app in ~/Applications/Windows Games.
+# Run `wingame help` for commands.
+set -uo pipefail
+
+GAMES="${WINGAME_HOME:-$HOME/Games}"
+APPS="$HOME/Applications/Windows Games"
+GPTK_APP="/Applications/Game Porting Toolkit.app"
+SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+BASEPATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export WINEDEBUG="${WINEDEBUG:--all}"
+
+# Two engines:
+#   gptk   = Apple Game Porting Toolkit (DirectX 9-12 -> Metal via D3DMetal). Default.
+#   vulkan = Wine Staging + MoltenVK (Vulkan -> Metal), for games that only render with Vulkan.
+set_engine() {
+  ENGINE="${1:-gptk}"
+  case "$ENGINE" in
+    gptk)   WINEBIN="$GPTK_APP/Contents/Resources/wine/bin"; WINE=wine64;;
+    vulkan) local a; a=$(ls -d "$GAMES"/.engines/wine-staging-*.app 2>/dev/null | sort -V | tail -1)
+            WINEBIN="$a/Contents/Resources/wine/bin"; WINE=wine;;
+    *) die "Unknown engine '$ENGINE' (use gptk or vulkan)";;
+  esac
+  export PATH="$WINEBIN:$BASEPATH"
+}
+
+# A game whose .exe links Vulkan but no DirectX needs the vulkan engine.
+detect_engine() { # exe -> gptk|vulkan
+  local imports
+  imports=$(strings -a "$1" 2>/dev/null | grep -ixE '(vulkan-1|d3d9|d3d10|d3d10_1|d3d11|d3d12|dxgi)\.dll' | tr '[:upper:]' '[:lower:]' | sort -u)
+  if printf '%s\n' "$imports" | grep -qx 'vulkan-1.dll' && ! printf '%s\n' "$imports" | grep -qE '^(d3d|dxgi)'; then
+    echo vulkan
+  else
+    echo gptk
+  fi
+}
+
+die()  { printf '\033[31mwingame: %s\033[0m\n' "$*" >&2; exit 1; }
+say()  { printf '\033[1m==> %s\033[0m\n' "$*"; }
+note() { printf '    %s\n' "$*"; }
+lower(){ printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+ask()  { # ask "Question" default  -> sets REPLY
+  local q="$1" d="${2:-}"
+  REPLY=""
+  if [ -t 0 ]; then read -r -p "$q${d:+ [$d]}: " REPLY; fi
+  [ -n "$REPLY" ] || REPLY="$d"
+}
+yes_no() { ask "$1 (y/n)" "$2"; case "$REPLY" in [Yy]*) return 0;; *) return 1;; esac; }
+free_gb() { df -g "$HOME" | awk 'NR==2{print $4}'; }
+
+need_engine() {
+  if [ "$ENGINE" = vulkan ]; then
+    [ -x "$WINEBIN/wine" ] || die "Vulkan engine missing. Download wine-staging-*-osx64.tar.xz from https://github.com/Gcenx/macOS_Wine_builds/releases and unpack 'Wine Staging.app' as $GAMES/.engines/wine-staging-<version>.app"
+  else
+    [ -x "$WINEBIN/wine64" ] || die "Game Porting Toolkit missing. Run: brew install --cask gcenx/wine/game-porting-toolkit"
+  fi
+  arch -x86_64 /usr/bin/true 2>/dev/null || die "Rosetta 2 missing. Run: softwareupdate --install-rosetta --agree-to-license"
+}
+
+use_game() { # name -> G, WINEPREFIX, EXE, ARGS, HUD, EXTRA_ENV, ENGINE
+  [ -n "${1:-}" ] || die "Which game? See: wingame list"
+  NAME="$1"; G="$GAMES/$1"
+  [ -f "$G/game.conf" ] || die "No game called '$1'. See: wingame list"
+  export WINEPREFIX="$G/prefix"
+  EXE=""; ARGS=""; HUD=0; EXTRA_ENV=""; ENGINE=gptk
+  . "$G/game.conf"
+  set_engine "$ENGINE"
+}
+
+# When a game switches engine, let the new Wine update the environment once,
+# then re-apply the sandbox (the update can recreate the Z: drive and home links).
+sync_prefix() {
+  local stamp="$WINEPREFIX/.wingame-engine" want="$ENGINE:$WINEBIN"
+  [ "$(cat "$stamp" 2>/dev/null)" = "$want" ] && return 0
+  say "Preparing '$NAME' for the $ENGINE engine (one time)..."
+  WINEDLLOVERRIDES="mscoree=;mshtml=" "$WINE" wineboot -u >/dev/null 2>&1
+  wineserver -w
+  sandbox
+  printf '%s' "$want" > "$stamp"
+}
+
+# Keep Windows programs away from the rest of the Mac: no Z: drive (= whole disk),
+# and real folders instead of links to ~/Documents, ~/Downloads, etc.
+# Side effect: all saves stay inside the game's environment.
+sandbox() {
+  local p="$WINEPREFIX" d l
+  rm -f "$p/dosdevices/z:" "$p/dosdevices/z::"
+  for d in "$p"/drive_c/users/*/; do
+    for l in "$d"*; do
+      if [ -L "$l" ]; then rm -f "$l"; mkdir -p "$l"; fi
+    done
+  done
+}
+
+new_prefix() {
+  say "Creating a fresh Windows 10 environment for this game..."
+  mkdir -p "$(dirname "$WINEPREFIX")"
+  WINEDLLOVERRIDES="mscoree=;mshtml=" "$WINE" wineboot --init >/dev/null 2>&1
+  wineserver -w
+  [ -d "$WINEPREFIX/drive_c/windows" ] || die "Could not create the Windows environment in $WINEPREFIX"
+  sandbox
+}
+
+first_match() { # dir maxdepth pattern... -> first matching file (case-insensitive)
+  local dir="$1" depth="$2" p; shift 2
+  local args=()
+  for p in "$@"; do args+=( -o -iname "$p" ); done
+  find "$dir" -maxdepth "$depth" -type f \( "${args[@]:1}" \) 2>/dev/null | sort | head -1
+}
+
+find_archive() { # dir -> first part of a (multi-part) archive
+  local a
+  a=$(first_match "$1" 1 '*.part1.rar' '*.part01.rar' '*.part001.rar')
+  [ -n "$a" ] || a=$(first_match "$1" 1 '*.rar' '*.7z.001' '*.zip.001' '*.7z' '*.zip')
+  printf '%s' "$a"
+}
+
+guess_name() {
+  printf '%s' "$1" | perl -pe 's/\.(part\d+\.)?(rar|iso|zip|7z|exe)(\.\d+)?$//i; s/[._]+/ /g; s/\s+$//; s/^\s+//'
+}
+
+MOUNTED=""
+cleanup_add() {
+  if [ -n "$MOUNTED" ]; then hdiutil detach -quiet "$MOUNTED" 2>/dev/null || hdiutil detach -force -quiet "$MOUNTED" 2>/dev/null; fi
+  if [ -n "${WINEPREFIX:-}" ]; then
+    rm -f "$WINEPREFIX/dosdevices/d:" "$WINEPREFIX/dosdevices/d::"
+  fi
+  return 0
+}
+
+list_exes() { # candidate game executables, biggest first
+  local c="$WINEPREFIX/drive_c"
+  find "$c" \( -path "$c/windows" -o -path "$c/users" -o -path "$c/ProgramData" \
+      -o -ipath '*/Common Files' -o -ipath '*/Internet Explorer' -o -ipath '*/Windows Media Player' \
+      -o -ipath '*/Windows NT' -o -ipath '*redist*' -o -ipath '*directx*' \) -prune \
+      -o -type f -iname '*.exe' -size +300k -print 2>/dev/null \
+    | grep -viE '/(unins[^/]*|setup[^/]*|install[^/]*|vc_?redist[^/]*|dxsetup|dotnet[^/]*|[^/]*crash[^/]*|[^/]*report[^/]*|[^/]*prereq[^/]*|easyanticheat[^/]*|[^/]*cef[^/]*|quicksfv|[^/]*helper[^/]*)\.exe$' \
+    | tr '\n' '\0' | xargs -0 stat -f '%z%t%N' 2>/dev/null | sort -rn | cut -f2- | head -9
+}
+
+pick_exe() { # -> sets EXE (path relative to drive_c)
+  local c="$WINEPREFIX/drive_c" i=0 f
+  local cands=()
+  while IFS= read -r f; do [ -n "$f" ] && cands+=( "$f" ); done < <(list_exes)
+  [ ${#cands[@]} -gt 0 ] || die "No game .exe found. Did the installer finish? Try again with: wingame add <same source>"
+  if [ ${#cands[@]} -gt 1 ]; then
+    say "Which file starts the game? (biggest first; the first one is usually right)"
+    for f in "${cands[@]}"; do i=$((i+1)); note "$i) C:/${f#$c/}"; done
+    ask "Number" 1
+  else REPLY=1; fi
+  case "$REPLY" in ''|*[!0-9]*) REPLY=1;; esac
+  [ "$REPLY" -ge 1 ] && [ "$REPLY" -le ${#cands[@]} ] || REPLY=1
+  EXE="${cands[$((REPLY-1))]#$c/}"
+}
+
+write_conf() {
+  cat > "$G/game.conf" <<EOF
+# wingame settings for this game (edit freely)
+EXE=$(printf '%q' "$EXE")   # the game's .exe, relative to C:/
+ARGS=$(printf "%q" "$ARGS")   # extra launch options, e.g. "-dx11"
+HUD=$HUD                       # 1 = Metal overlay with FPS (or: wingame hud "<name>" on)
+EXTRA_ENV="$EXTRA_ENV"               # e.g. "D3DM_ENABLE_METALFX=1" (DLSS -> MetalFX) or "D3DM_SUPPORT_DXR=1" (ray tracing)
+ENGINE=$ENGINE                 # gptk (DirectX, default) or vulkan (Vulkan-only games); auto-detected
+EOF
+}
+
+xml_escape() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+
+make_app() { # build "<name>.app" in ~/Applications/Windows Games
+  local app="$APPS/$NAME.app" exe="$WINEPREFIX/drive_c/$EXE" tmp ico png slug
+  rm -rf "$app"
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+  printf '#!/bin/bash\nexec %q play %q\n' "$SELF" "$NAME" > "$app/Contents/MacOS/launch"
+  chmod +x "$app/Contents/MacOS/launch"
+  # Icon from the game's .exe, fallback to the toolkit icon
+  tmp=$(mktemp -d)
+  wrestool -x -t 14 -o "$tmp" "$exe" >/dev/null 2>&1
+  for ico in "$tmp"/*.ico; do [ -f "$ico" ] && icotool -x -o "$tmp" "$ico" >/dev/null 2>&1; done
+  # biggest square icon (icotool names them ..._WxHxDepth.png), scaled to 512
+  png=$(ls "$tmp"/*.png 2>/dev/null | perl -ne 'chomp; print "$1\t$_\n" if /_(\d+)x\1x\d+\.png$/' | sort -rn | head -1 | cut -f2-)
+  if [ -z "$png" ] || ! sips -z 512 512 -s format png "$png" --out "$tmp/i.png" >/dev/null 2>&1 \
+     || ! sips -s format icns "$tmp/i.png" --out "$app/Contents/Resources/icon.icns" >/dev/null 2>&1; then
+    cp "$GPTK_APP/Contents/Resources/gptk.icns" "$app/Contents/Resources/icon.icns"
+  fi
+  rm -rf "$tmp"
+  slug=$(printf '%s' "$NAME" | tr -cs 'A-Za-z0-9' '-' | tr '[:upper:]' '[:lower:]')
+  cat > "$app/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>$(xml_escape "$NAME")</string>
+  <key>CFBundleDisplayName</key><string>$(xml_escape "$NAME")</string>
+  <key>CFBundleIdentifier</key><string>local.wingame.${slug%-}</string>
+  <key>CFBundleExecutable</key><string>launch</string>
+  <key>CFBundleIconFile</key><string>icon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSUIElement</key><true/>
+  <key>LSApplicationCategoryType</key><string>public.app-category.games</string>
+</dict></plist>
+EOF
+  codesign -s - --force "$app" >/dev/null 2>&1
+  "$LSREGISTER" -f "$app" >/dev/null 2>&1
+  touch "$APPS"
+}
+
+backup_saves() { # quiet automatic backup of save folders; keeps the last 10
+  local dest="$GAMES/Backups/$NAME" kb
+  kb=$(du -sk "$WINEPREFIX/drive_c/users" "$WINEPREFIX/drive_c/ProgramData" 2>/dev/null | awk '{s+=$1} END{print s+0}')
+  if [ "$kb" -gt 2097152 ]; then echo "save folders over 2 GB; automatic backup skipped"; return 0; fi
+  mkdir -p "$dest"
+  tar -czf "$dest/$(date +%Y-%m-%d_%H%M%S).tar.gz" -C "$WINEPREFIX/drive_c" --exclude '*/Temp/*' users ProgramData 2>/dev/null
+  ls -1t "$dest"/*.tar.gz 2>/dev/null | tail -n +11 | while IFS= read -r f; do rm -f "$f"; done
+}
+
+# ---------------------------------------------------------------- commands
+
+cmd_add() {
+  need_engine
+  local src="${1:-}"
+  [ -n "$src" ] || die "Usage: wingame add <game folder | .rar | .iso | setup.exe | mounted disc>"
+  [ -e "$src" ] || die "Not found: $src"
+  src="$(cd "$(dirname "$src")" && pwd)/$(basename "$src")"
+
+  local base guess
+  base=$(basename "$src")
+  case "$(lower "$base")" in setup*.exe|install*.exe) base=$(basename "$(dirname "$src")");; esac
+  guess=$(guess_name "$base")
+  ask "Name for this game" "$guess"
+  NAME=$(printf '%s' "$REPLY" | tr -d '/:' | sed 's/^ *//; s/ *$//')
+  [ -n "$NAME" ] || die "Empty name"
+  G="$GAMES/$NAME"; export WINEPREFIX="$G/prefix"
+  mkdir -p "$G"
+  trap cleanup_add EXIT
+
+  local work="$src" arc="" iso="" setup="" staging=""
+  # 1) archive parts -> unpack
+  if [ -f "$src" ]; then
+    case "$(lower "$src")" in *.rar|*.zip|*.7z|*.001) arc="$src";; esac
+  else
+    [ -n "$(first_match "$src" 2 'setup.exe')" ] || arc=$(find_archive "$src")
+  fi
+  if [ -n "$arc" ]; then
+    local need_gb
+    need_gb=$(du -skc "$(dirname "$arc")"/*.rar "$(dirname "$arc")"/*.7z* "$(dirname "$arc")"/*.zip* 2>/dev/null | tail -1 | awk '{print int($1/1048576)+2}')
+    [ "$(free_gb)" -ge "$need_gb" ] || die "Not enough free disk space to unpack (~${need_gb} GB needed, $(free_gb) GB free)."
+    staging="$GAMES/.unpacked/$NAME"; mkdir -p "$staging"
+    say "Unpacking $(basename "$arc") (can take several minutes)..."
+    local pw=()
+    [ -n "${WINGAME_PASSWORD:-}" ] && pw=( -p "$WINGAME_PASSWORD" )
+    unar -q -f -D -o "$staging" "${pw[@]+"${pw[@]}"}" "$arc" \
+      || die "Unpacking failed (a part missing or damaged? If it needs a password: WINGAME_PASSWORD='...' wingame add ...)"
+    work="$staging"
+  fi
+  # 2) disc image -> mount
+  if [ -f "$work" ]; then
+    case "$(lower "$work")" in *.iso|*.img|*.dmg) iso="$work";; *.exe) setup="$work";; esac
+  elif [ -z "$(first_match "$work" 2 'setup.exe')" ]; then
+    iso=$(first_match "$work" 3 '*.iso' '*.img')
+  fi
+  if [ -n "$iso" ]; then
+    say "Mounting $(basename "$iso")..."
+    MOUNTED=$(hdiutil attach -nobrowse -readonly -noverify "$iso" 2>/dev/null | awk -F'\t' '/\/Volumes\//{print $NF; exit}')
+    if [ -n "$MOUNTED" ]; then
+      work="$MOUNTED"
+    else
+      say "macOS can't mount this image; extracting it instead..."
+      local isodir="$GAMES/.unpacked/$NAME-disc"; mkdir -p "$isodir"
+      unar -q -f -D -o "$isodir" "$iso" || die "Could not open $(basename "$iso")"
+      work="$isodir"
+    fi
+  fi
+  # 3) the installer
+  if [ -z "$setup" ]; then
+    setup=$(first_match "$work" 2 'setup.exe')
+    [ -n "$setup" ] || setup=$(first_match "$work" 2 'setup*.exe' 'install*.exe')
+  fi
+  [ -n "$setup" ] || die "No setup.exe found in $work"
+  [ -d "$work" ] || work=$(dirname "$setup")
+
+  if [ -d "$WINEPREFIX/drive_c/windows" ]; then
+    say "'$NAME' already has an environment; installing into it (update/DLC)."
+    sandbox
+  else
+    new_prefix
+  fi
+  # Show the installer files as drive D: (a CD drive, for installers that check)
+  ln -sfn "$work" "$WINEPREFIX/dosdevices/d:"
+  "$WINE" reg add 'HKLM\Software\Wine\Drives' /v 'd:' /d cdrom /f >/dev/null 2>&1
+  local rel="${setup#$work/}"
+  rel=$(printf '%s' "$rel" | tr '/' '\\')
+  say "Starting the installer — click through it and keep the suggested folder."
+  note "If it offers to launch the game at the end, untick that."
+  local setup_rc=0
+  ( cd "$(dirname "$setup")" && "$WINE" "D:\\$rel" ${WINGAME_SETUP_ARGS:-} ) >"$G/install.log" 2>&1 || setup_rc=$?
+  wineserver -w
+  cleanup_add; MOUNTED=""
+  if [ -z "$(list_exes)" ]; then
+    note "The installer exited (code $setup_rc) without installing a game. Last lines of $G/install.log:"
+    tail -n 15 "$G/install.log" | sed 's/^/      /'
+    grep -q 'Assertion failed.*alloc_pages_vprot' "$G/install.log" \
+      && note "Wine crashed while reserving memory: the installer asked for more address space than a Windows program can have. It is broken or not a real installer."
+    die "Installation failed; nothing was installed."
+  fi
+
+  pick_exe
+  HUD=0; EXTRA_ENV=""; ARGS=""
+  [ -f "$G/game.conf" ] && { local keep_exe="$EXE"; . "$G/game.conf"; EXE="$keep_exe"; }
+  ENGINE=$(detect_engine "$WINEPREFIX/drive_c/$EXE")
+  [ "$ENGINE" = vulkan ] && note "This game renders with Vulkan only -> using the Vulkan engine (Wine Staging + MoltenVK)."
+  write_conf
+  make_app
+  if [ -n "$staging" ] || [ -d "$GAMES/.unpacked/$NAME-disc" ]; then
+    local sz; sz=$(du -sh "$GAMES/.unpacked/$NAME" "$GAMES/.unpacked/$NAME-disc" 2>/dev/null | awk '{print $1}' | paste -sd+ -)
+    if yes_no "Delete the unpacked installer files ($sz) now that the game is installed? Your original download is kept." y; then
+      rm -rf "$GAMES/.unpacked/$NAME" "$GAMES/.unpacked/$NAME-disc"
+    fi
+  fi
+  say "Done. Play: double-click '$NAME' in ~/Applications/Windows Games (or Spotlight/Launchpad)."
+  note "Saves are backed up automatically each time you quit the game."
+}
+
+cmd_play() {
+  use_game "${1:-}"; need_engine; sync_prefix; sandbox
+  local log="$G/last-run.log" exe="$WINEPREFIX/drive_c/$EXE" kv start rc
+  [ -f "$exe" ] || die "Game file missing: C:/$EXE (fix with: wingame pick \"$NAME\")"
+  ulimit -n 65536 2>/dev/null || ulimit -n 10240 2>/dev/null || true
+  export WINEESYNC=1 ROSETTA_ADVERTISE_AVX=1
+  [ "$ENGINE" = vulkan ] && export MVK_CONFIG_LOG_LEVEL=1   # MoltenVK: errors only
+  # Vulkan driver: KosmicKrisp (Mesa, built for x86_64 here) if present, else MoltenVK
+  if [ "$ENGINE" = vulkan ] && [ -z "${VK_DRIVER_FILES:-}" ] && [ -f "$GAMES/.engines/kosmickrisp/kosmickrisp_icd.json" ]; then
+    export VK_DRIVER_FILES="$GAMES/.engines/kosmickrisp/kosmickrisp_icd.json"
+  fi
+  # Keep translated shaders on disk so later launches skip the translation pass
+  if [ "$ENGINE" = vulkan ]; then
+    mkdir -p "$GAMES/.engines/shader-cache"
+    export MESA_SHADER_CACHE_DIR="$GAMES/.engines/shader-cache" MESA_DISK_CACHE_SINGLE_FILE=1
+  fi
+  [ "$HUD" = 1 ] && export MTL_HUD_ENABLED=1
+  for kv in $EXTRA_ENV; do export "$kv"; done
+  caffeinate -di -w $$ >/dev/null 2>&1 &   # keep the Mac awake while the game runs
+  start=$(date +%s)
+  {
+    echo "=== $(date)  $EXE $ARGS"
+    cd "$(dirname "$exe")" && "$WINE" "$(basename "$exe")" $ARGS
+    echo "exit code $?"
+    wineserver -w
+  } >"$log" 2>&1
+  backup_saves >>"$log" 2>&1
+  if [ $(( $(date +%s) - start )) -lt 15 ] && [ ! -t 1 ]; then
+    osascript -e "display alert \"$(printf '%s' "$NAME" | tr -d '"\\') closed right away\" message \"See ~/Games/$(printf '%s' "$NAME" | tr -d '"\\')/last-run.log\"" >/dev/null 2>&1 &
+  fi
+  return 0
+}
+
+cmd_list() {
+  local f n
+  for f in "$GAMES"/*/game.conf; do
+    [ -f "$f" ] || { echo "No games yet. Install one with: wingame add <folder>"; return; }
+    n=$(basename "$(dirname "$f")"); echo "$n"
+  done
+}
+
+cmd_pick()   { use_game "${1:-}"; need_engine; pick_exe; write_conf; make_app; say "Updated."; }
+cmd_run()    { use_game "${1:-}"; need_engine; sync_prefix; sandbox; local f="${2:-}"; [ -f "$f" ] || die "Usage: wingame run <name> <file.exe>"
+               ln -sfn "$(cd "$(dirname "$f")" && pwd)" "$WINEPREFIX/dosdevices/e:"
+               ( cd "$(dirname "$f")" && "$WINE" "E:\\$(basename "$f")" ); wineserver -w; rm -f "$WINEPREFIX/dosdevices/e:"; }
+cmd_config() { use_game "${1:-}"; need_engine; sync_prefix; sandbox; "$WINE" winecfg; wineserver -w; sandbox; }
+cmd_kill()   { use_game "${1:-}"; wineserver -k 2>/dev/null; say "Stopped everything running in '$NAME'."; }
+cmd_hud()    { use_game "${1:-}"; local v=0; [ "${2:-}" = on ] && v=1
+               sed -i '' "s/^HUD=[01]/HUD=$v/" "$G/game.conf"; say "FPS overlay ${2:-off} for '$NAME'."; }
+cmd_retina() { use_game "${1:-}"; need_engine; sync_prefix; local v=n; [ "${2:-}" = on ] && v=y
+               "$WINE" reg add 'HKCU\Software\Wine\Mac Driver' /v RetinaMode /d $v /f >/dev/null 2>&1; wineserver -w
+               say "Retina mode ${2:-off} for '$NAME' (on = sharper, slower)."; }
+cmd_engine() { use_game "${1:-}"; [ -n "${2:-}" ] || { echo "$NAME uses: $ENGINE"; return; }
+               set_engine "$2"; need_engine; write_conf; say "'$NAME' now uses the $ENGINE engine."; }
+cmd_backup() { use_game "${1:-}"; backup_saves; say "Saved to $GAMES/Backups/$NAME"; }
+cmd_restore() {
+  use_game "${1:-}"; local dest="$GAMES/Backups/$NAME" i=0 f
+  local b=()
+  while IFS= read -r f; do b+=( "$f" ); done < <(ls -1t "$dest"/*.tar.gz 2>/dev/null)
+  [ ${#b[@]} -gt 0 ] || die "No backups for '$NAME'."
+  for f in "${b[@]}"; do i=$((i+1)); note "$i) $(basename "$f" .tar.gz)"; done
+  ask "Restore which (newest first)" 1
+  case "$REPLY" in ''|*[!0-9]*) die "Not a number";; esac
+  f="${b[$((REPLY-1))]:-}"; [ -n "$f" ] || die "No such backup"
+  wineserver -k 2>/dev/null; backup_saves
+  tar -xzf "$f" -C "$WINEPREFIX/drive_c" && say "Restored $(basename "$f" .tar.gz) (current saves were backed up first)."
+}
+cmd_remove() {
+  use_game "${1:-}"
+  local sz; sz=$(du -sh "$G" 2>/dev/null | cut -f1)
+  yes_no "Delete '$NAME' completely ($sz, including saves; backups in ~/Games/Backups are kept)?" n || { echo "Cancelled."; return; }
+  wineserver -k 2>/dev/null
+  rm -rf "$G" "$APPS/$NAME.app"
+  say "Removed '$NAME'."
+}
+
+usage() {
+  cat <<'EOF'
+wingame — Windows games on this Mac (Apple Game Porting Toolkit: Wine + D3DMetal)
+
+  wingame add <source>            install a game; <source> = download folder with .rar parts,
+                                  a .rar, an .iso, a mounted disc, or setup.exe
+  wingame play <name>             play (or double-click its icon in ~/Applications/Windows Games)
+  wingame list                    installed games
+
+  wingame hud <name> on|off       FPS overlay
+  wingame engine <name> gptk|vulkan  switch engine (DirectX games: gptk; Vulkan-only games: vulkan)
+  wingame retina <name> on|off    full Retina resolution (sharper, slower; default off)
+  wingame backup <name>           back up saves now (also automatic after every session)
+  wingame restore <name>          restore a save backup
+  wingame pick <name>             choose a different .exe to launch
+  wingame run <name> <file.exe>   run a patch/DLC installer/tool inside the game's environment
+  wingame config <name>           Wine settings (winecfg)
+  wingame kill <name>             force-quit a frozen game
+  wingame remove <name>           delete a game
+
+Per-game settings: ~/Games/<name>/game.conf   Logs: ~/Games/<name>/last-run.log
+EOF
+}
+
+set_engine gptk
+cmd="${1:-help}"; shift || true
+case "$cmd" in
+  add|install) cmd_add "$@";;
+  play|start)  cmd_play "$@";;
+  list|ls)     cmd_list;;
+  pick)        cmd_pick "$@";;
+  run)         cmd_run "$@";;
+  config)      cmd_config "$@";;
+  kill)        cmd_kill "$@";;
+  hud)         cmd_hud "$@";;
+  engine)      cmd_engine "$@";;
+  retina)      cmd_retina "$@";;
+  backup)      cmd_backup "$@";;
+  restore)     cmd_restore "$@";;
+  remove|rm)   cmd_remove "$@";;
+  help|-h|--help) usage;;
+  *) usage; exit 1;;
+esac

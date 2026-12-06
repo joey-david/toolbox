@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# shellcheck disable=SC1091
+source "$(cd "$(dirname "$0")" && pwd)/common.sh"
+
+ensure_relay_tree
+
+project_slug=""
+job_name=""
+image="$DEFAULT_IMAGE"
+results_max_mb="$DEFAULT_RESULTS_MAX_MB"
+keep_days=""
+command_b64=""
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --project-slug)
+      project_slug="$2"
+      shift 2
+      ;;
+    --job-name)
+      job_name="$2"
+      shift 2
+      ;;
+    --keepdays)
+      keep_days="$2"
+      shift 2
+      ;;
+    --image)
+      image="$2"
+      shift 2
+      ;;
+    --results-max-mb)
+      results_max_mb="$2"
+      shift 2
+      ;;
+    --command-b64)
+      command_b64="$2"
+      shift 2
+      ;;
+    *)
+      die "unknown argument: $1"
+      ;;
+  esac
+done
+
+[ -n "$project_slug" ] || die "missing --project-slug"
+[ -n "$command_b64" ] || die "missing --command-b64"
+if [ -n "$keep_days" ] && ! printf '%s' "$keep_days" | grep -Eq '^[0-9]+$'; then
+  die "--keepdays must be a non-negative integer"
+fi
+
+job_id="$(date -u +%Y%m%dT%H%M%SZ)-$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
+mkdir -p "$(job_dir "$job_id")"
+
+cat > "$(job_meta_file "$job_id")" <<EOF
+JOB_ID=$(shell_quote "$job_id")
+PROJECT_SLUG=$(shell_quote "$project_slug")
+JOB_NAME=$(shell_quote "$job_name")
+IMAGE=$(shell_quote "$image")
+RESULTS_MAX_MB=$(shell_quote "$results_max_mb")
+KEEP_DAYS=$(shell_quote "$keep_days")
+COMMAND_B64=$(shell_quote "$command_b64")
+CREATED_AT=$(shell_quote "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
+EOF
+
+write_job_status "$job_id" "queued"
+: > "${RELAY_BASE}/queue/pending/${job_id}"
+printf '%s\n' "$job_id"

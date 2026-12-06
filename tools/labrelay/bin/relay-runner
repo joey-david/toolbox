@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# shellcheck disable=SC1091
+source "$(cd "$(dirname "$0")" && pwd)/common.sh"
+
+ensure_relay_tree
+
+run_once=0
+if [ "${1:-}" = "--once" ]; then
+  run_once=1
+fi
+
+render_run_script() {
+  local target_job_dir="$1"
+  local image="$2"
+  local command_b64="$3"
+  cat <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+job_dir=$(shell_quote "$target_job_dir")
+image=$(shell_quote "$image")
+command_b64=$(shell_quote "$command_b64")
+command=\$(printf '%s' "\$command_b64" | base64 -d)
+mkdir -p "\$job_dir/logs" "\$job_dir/meta" "\$job_dir/outputs"
+docker run --rm --runtime=nvidia \
+  --ipc=host \
+  --ulimit memlock=-1 \
+  --ulimit stack=67108864 \
+  -v "\$job_dir/src:/workspace" \
+  -v "\$job_dir/outputs:/outputs" \
+  -w /workspace \
+  "\$image" \
+  /bin/bash -lc "\$command"
+EOF
+}
+
+mark_job_retention() {
+  local job_id="$1"
+  local completed_at_epoch expires_at_epoch
+  completed_at_epoch="$(date -u +%s)"
+  set_job_meta_var "$job_id" "COMPLETED_AT_EPOCH" "$completed_at_epoch"
+  if [ -n "${KEEP_DAYS:-}" ]; then
+    expires_at_epoch="$((completed_at_epoch + (KEEP_DAYS * 86400)))"
+    set_job_meta_var "$job_id" "EXPIRES_AT_EPOCH" "$expires_at_epoch"
+  fi
+}
+
+prune_expired_jobs() {
+  local now job_id status
+  now="$(date -u +%s)"
+  find "${RELAY_BASE}/jobs" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort | while read -r job_id; do
+    [ -n "$job_id" ] || continue
+    read_job_meta "$job_id"
+    status="$(read_job_status "$job_id")"
+    case "$status" in
+      completed|failed)
+        ;;
+      *)
+        continue
+        ;;
+    esac
+
+    if [ -z "${KEEP_DAYS:-}" ]; then
+      cleanup_remote_job_data "$job_id"
+      continue
+    fi
+
+    if [ -n "${EXPIRES_AT_EPOCH:-}" ] && [ "$now" -ge "$EXPIRES_AT_EPOCH" ]; then
+      rm -rf "$(job_dir "$job_id")" "$(job_result_dir "$job_id")"
+      rm -f \
+        "${RELAY_BASE}/queue/pending/${job_id}" \
+        "${RELAY_BASE}/queue/completed/${job_id}" \
+        "${RELAY_BASE}/queue/failed/${job_id}"
+      cleanup_remote_job_data "$job_id"
+    fi
+  done
+}
+
+process_job_core() {
+  local job_id="$1"
+  local project_dir target_job_dir exit_code remote_launch
+
+  read_job_meta "$job_id"
+  rm -f "${RELAY_BASE}/queue/pending/${job_id}"
+  write_job_status "$job_id" "syncing"
+
+  project_dir="$(project_cache_dir "$PROJECT_SLUG")"
+  [ -d "$project_dir" ] || die "project cache missing for ${PROJECT_SLUG}: ${project_dir}"
+  target_job_dir="$(remote_job_dir "$job_id")"
+
+  ssh "$REMOTE_SSH_TARGET" "mkdir -p $(shell_quote "$REMOTE_BASE") $(shell_quote "${REMOTE_BASE}/jobs")"
+  ssh "$REMOTE_SSH_TARGET" "mkdir -p $(shell_quote "${target_job_dir}/src") $(shell_quote "${target_job_dir}/logs") $(shell_quote "${target_job_dir}/meta") $(shell_quote "${target_job_dir}/outputs")"
+  rsync -az --delete -e ssh "${project_dir}/" "${REMOTE_SSH_TARGET}:${target_job_dir}/src/"
+
+  render_run_script "$target_job_dir" "$IMAGE" "$COMMAND_B64" \
+    | ssh "$REMOTE_SSH_TARGET" "cat > $(shell_quote "${target_job_dir}/run.sh") && chmod +x $(shell_quote "${target_job_dir}/run.sh")"
+
+  remote_launch="cd $(shell_quote "$target_job_dir") && nohup bash -lc './run.sh > logs/stdout.log 2> logs/stderr.log; printf \"%s\n\" \$? > meta/exit_code' >/dev/null 2>&1 & echo \$! > meta/launcher_pid"
+  ssh "$REMOTE_SSH_TARGET" "$remote_launch"
+  write_job_status "$job_id" "running"
+
+  while true; do
+    if ssh "$REMOTE_SSH_TARGET" "test -f $(shell_quote "${target_job_dir}/meta/exit_code")"; then
+      exit_code="$(ssh "$REMOTE_SSH_TARGET" "cat $(shell_quote "${target_job_dir}/meta/exit_code")")"
+      printf '%s\n' "$exit_code" > "$(job_dir "$job_id")/exit_code"
+      break
+    fi
+    sleep "$POLL_INTERVAL_SECONDS"
+  done
+
+  "${SCRIPT_DIR}/relay-pull" "$job_id" >/dev/null || true
+  mark_job_retention "$job_id"
+
+  if [ "${exit_code:-1}" -eq 0 ]; then
+    write_job_status "$job_id" "completed"
+    : > "${RELAY_BASE}/queue/completed/${job_id}"
+  else
+    write_job_status "$job_id" "failed"
+    : > "${RELAY_BASE}/queue/failed/${job_id}"
+  fi
+
+  if [ -z "${KEEP_DAYS:-}" ]; then
+    cleanup_remote_job_data "$job_id"
+  fi
+}
+
+process_job() {
+  local job_id="$1"
+
+  read_job_meta "$job_id"
+  if ! ensure_remote_ssh_ready; then
+    write_job_status "$job_id" "waiting-for-host"
+    : > "${RELAY_BASE}/queue/pending/${job_id}"
+    return 1
+  fi
+
+  if ! process_job_core "$job_id"; then
+    write_job_status "$job_id" "failed"
+    : > "${RELAY_BASE}/queue/failed/${job_id}"
+  fi
+}
+
+exec 9>"${RELAY_BASE}/state/runner.lock"
+flock -n 9 || exit 0
+
+while true; do
+  prune_expired_jobs
+  next_job="$(next_pending_job || true)"
+  if [ -z "${next_job:-}" ]; then
+    [ "$run_once" -eq 1 ] && exit 0
+    sleep 5
+    continue
+  fi
+  if ! process_job "$next_job"; then
+    sleep 15
+  fi
+done

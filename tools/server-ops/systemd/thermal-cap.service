@@ -1,0 +1,14 @@
+[Unit]
+Description=CPU temperature-based frequency cap
+After=tlp.service
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/thermal-cap.py
+Restart=on-failure
+RestartSec=2s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

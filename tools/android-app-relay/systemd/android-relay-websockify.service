@@ -1,0 +1,12 @@
+[Unit]
+Description=Android App Relay noVNC WebSocket bridge
+After=android-relay-vnc.service
+Requires=android-relay-vnc.service
+
+[Service]
+ExecStart=/usr/bin/websockify 127.0.0.1:6081 127.0.0.1:5900
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,12 @@
+# Copy to ~/.config/slurm-agent-watch/config and edit for your cluster.
+SLURM_HOST="${SLURM_HOST:-slurm-host}"
+SLURM_ACCOUNT="${SLURM_ACCOUNT:-account@gpu}"
+SLURM_HOST_PATTERN="${SLURM_HOST_PATTERN:-$SLURM_HOST}"
+SLURM_TZ="${SLURM_TZ:-UTC}"
+
+# Optional tuning:
+# SLURM_WATCH_STATE_DIR="$HOME/.local/state/slurm-agent-watch"
+# SLURM_WATCH_STALL_MIN=20
+# SLURM_WATCH_MAX_FIXES=3
+# SLURM_WATCH_TAILSCALE_HOP=""
+# SLURM_WATCH_NOTIFY_APP="com.mitchellh.ghostty"

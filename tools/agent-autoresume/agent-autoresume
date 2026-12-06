@@ -1,0 +1,6 @@
+#!/bin/sh
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if [ -f "$SCRIPT_DIR/agent_autoresume.py" ]; then
+  exec python3 "$SCRIPT_DIR/agent_autoresume.py" "$@"
+fi
+exec python3 "$HOME/.local/lib/agent_autoresume.py" "$@"

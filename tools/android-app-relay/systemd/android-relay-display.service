@@ -1,0 +1,10 @@
+[Unit]
+Description=Android App Relay virtual display
+
+[Service]
+ExecStart=/usr/bin/Xvfb :0 -screen 0 800x1400x24 -nolisten tcp -noreset
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

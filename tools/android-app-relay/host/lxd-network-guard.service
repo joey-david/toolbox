@@ -1,0 +1,7 @@
+[Unit]
+Description=Keep Android App Relay LXD internet forwarding healthy
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/bin/lxd-network-guard.sh

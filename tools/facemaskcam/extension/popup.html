@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>FaceMaskCam</title><link rel="stylesheet" href="popup.css"></head>
+  <body>
+    <main>
+      <h1>FaceMaskCam</h1>
+      <p id="site">Current site</p>
+      <label><span><strong>Use FaceMaskCam here</strong><small>Reload the site after changing this.</small></span><input id="enabled" data-testid="site-enabled" type="checkbox"></label>
+      <label><span><strong>Privacy blur only</strong><small>Keep your live face and blur only the background.</small></span><input id="privacy" data-testid="privacy-only" type="checkbox"></label>
+      <p id="status" role="status">Checking local studio…</p>
+      <button id="open" data-testid="open-controls" type="button">Open live studio</button>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

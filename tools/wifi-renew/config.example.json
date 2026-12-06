@@ -1,0 +1,20 @@
+{
+  "ssid": "Public-WiFi",
+  "interface": "en0",
+  "gateway": "",
+  "probe_url": "https://example.com/",
+  "probe_text": "Example Domain",
+  "captive_url": "http://captive.apple.com/hotspot-detect.html",
+  "portal_url": "https://portal.example.com/login",
+  "portal_method": "POST",
+  "portal_fields": {
+    "accept": "1"
+  },
+  "portal_headers": {},
+  "allowed_hosts": [
+    "portal.example.com"
+  ],
+  "renew_interval": 2700,
+  "poll_interval": 5,
+  "safari_selector": ""
+}

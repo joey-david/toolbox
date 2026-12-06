@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# shellcheck disable=SC1091
+source "$(cd "$(dirname "$0")" && pwd)/common.sh"
+
+[ "$#" -ge 1 ] || die "usage: relay-clean JOB_ID [--force]"
+
+job_id="$1"
+force_flag="${2:-}"
+job_exists "$job_id" || die "unknown job: $job_id"
+
+status="$(read_job_status "$job_id")"
+if [ "$force_flag" != "--force" ]; then
+  case "$status" in
+    completed|failed)
+      ;;
+    *)
+      die "job ${job_id} is ${status}; use --force to remove it"
+      ;;
+  esac
+fi
+
+read_job_meta "$job_id"
+rm -rf "$(job_dir "$job_id")" "$(job_result_dir "$job_id")"
+rm -f \
+  "${RELAY_BASE}/queue/pending/${job_id}" \
+  "${RELAY_BASE}/queue/completed/${job_id}" \
+  "${RELAY_BASE}/queue/failed/${job_id}"
+
+ssh "$REMOTE_SSH_TARGET" "rm -rf $(shell_quote "$(remote_job_dir "$job_id")")" || true
+printf 'cleaned %s\n' "$job_id"

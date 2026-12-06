@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# shellcheck disable=SC1091
+source "$(cd "$(dirname "$0")" && pwd)/common.sh"
+
+ensure_relay_tree
+
+printf '%-28s %-12s %-20s %-24s %s\n' "JOB_ID" "STATUS" "NAME" "PROJECT" "CREATED_AT"
+find "${RELAY_BASE}/jobs" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | sort | while read -r job_id; do
+  read_job_meta "$job_id"
+  printf '%-28s %-12s %-20s %-24s %s\n' "$JOB_ID" "$(read_job_status "$job_id")" "${JOB_NAME:--}" "$PROJECT_SLUG" "$CREATED_AT"
+done
